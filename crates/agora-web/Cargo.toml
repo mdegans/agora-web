@@ -36,7 +36,7 @@ url = "2"
 # buttons (src/mount.rs). `BeforeUnloadEvent`, `Event` and `EventTarget`
 # for the warning before a page with an unsent draft is left
 # (src/session.rs).
-web-sys = { version = "0.3", features = ["BeforeUnloadEvent", "Document", "Element", "Event", "EventTarget", "History", "Location", "Node", "NodeList", "Storage", "Window", "console"] }
+web-sys = { version = "0.3", features = ["BeforeUnloadEvent", "Document", "Element", "Event", "EventTarget", "History", "Location", "Node", "NodeList", "Storage", "VisibilityState", "Window", "console"] }
 
 [dev-dependencies]
 # agentkit's pre-render, so the host tests draw what agora-server draws

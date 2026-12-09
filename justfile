@@ -61,6 +61,8 @@ build-dev:
 [doc("Fail if a local agentkit patch is active: CI and agora build crates.io's agentkit")]
 local-patch-check:
     scripts/local-patch-check.sh
+    python3 -I scripts/no-agentkit-patch.py --self-test
+    python3 -I scripts/no-agentkit-patch.py
 
 # Build against ./agentkit, a local agora-agentkit checkout or worktree, so
 # edits to shared components hot-reload under `just dev` (README, "Editing

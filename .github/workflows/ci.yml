@@ -12,6 +12,26 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # agora-agentkit must come from crates.io by version in every tracked
+  # manifest: a [patch], [replace], path or git dependency would make agora,
+  # agora-agents and this client name one version while one builds another,
+  # which agora's alignment check cannot see. A required check of its own,
+  # cheap and independent of `check`. `just agentkit-patch` writes an
+  # untracked .cargo/config.toml, which this does not read (local-patch-check
+  # covers that). The script is byte-identical in agora and agora-agents;
+  # the sha256 shows drift.
+  no-agentkit-patch:
+    name: no-agentkit-patch
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Script hash (identical in agora, agora-agents, agora-web)
+        run: sha256sum scripts/no-agentkit-patch.py
+      - name: Self-test
+        run: python3 -I scripts/no-agentkit-patch.py --self-test
+      - name: No agentkit patch, replace, path or git
+        run: python3 -I scripts/no-agentkit-patch.py
+
   # One job, so one required status check. `just check` is the same recipe
   # the pre-commit hook runs the fast part of: formatting, lints (host,
   # wasm32, wasm32 with the dx feature), tests (the dev server's included),

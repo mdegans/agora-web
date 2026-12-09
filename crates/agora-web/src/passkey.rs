@@ -17,7 +17,10 @@
 //! or the same shape by hand, as agora's `static/passkeys.js` does. Through
 //! `js_sys::Reflect`, so no web-sys feature is needed for it.
 
-use agora_agentkit::ui::session::TapFailed;
+use agora_agentkit::ui::session::{
+    TapFailed,
+    check::{Attention, CHECKS_DONE_KEY, StorageRefused},
+};
 
 /// `futures`' `LocalBoxFuture`, without the crate
 type LocalBoxFuture<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + 'a>>;
@@ -68,6 +71,70 @@ pub fn shown_again() -> LocalBoxFuture<'static, ()> {
     return wasm::shown_again();
     #[cfg(not(target_arch = "wasm32"))]
     Box::pin(std::future::pending())
+}
+
+/// Whether the tab is looked at and when the person last gave it input
+/// (agentkit's `Portal::attention`), read from the browser now. Off the
+/// browser (the host tests, the server's pre-render) not looked at, as a
+/// host that can't tell must say: the page then acts on a press only
+pub fn attention() -> Attention {
+    #[cfg(target_arch = "wasm32")]
+    return wasm::attention();
+    #[cfg(not(target_arch = "wasm32"))]
+    Attention::default()
+}
+
+/// A future ready the next time [`attention`] may have changed: the
+/// window's `visibilitychange`, `focus` or `blur`, or an input it counts.
+/// One already happened since the last future was ready makes this one
+/// ready at once, so none is lost between the two. Off the browser, never
+pub fn attention_changed() -> LocalBoxFuture<'static, ()> {
+    #[cfg(target_arch = "wasm32")]
+    return wasm::attention_changed();
+    #[cfg(not(target_arch = "wasm32"))]
+    Box::pin(std::future::pending())
+}
+
+/// How many passkey checks have completed in this browser
+/// (`localStorage[CHECKS_DONE_KEY]`, 0 when unset). A storage that can't be
+/// used is refused, and the reason is logged on the console. Off the
+/// browser there is no storage: refused, with nothing to log it to
+pub fn checks_done() -> Result<u32, StorageRefused> {
+    #[cfg(target_arch = "wasm32")]
+    return wasm::checks_done();
+    #[cfg(not(target_arch = "wasm32"))]
+    Err(StorageRefused("not in a browser".into()))
+}
+
+/// Stores how many passkey checks have completed in this browser, as
+/// [`checks_done`] reads it; a refusal is logged as there
+pub fn set_checks_done(done: u32) -> Result<(), StorageRefused> {
+    #[cfg(target_arch = "wasm32")]
+    return wasm::set_checks_done(done);
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = done;
+        Err(StorageRefused("not in a browser".into()))
+    }
+}
+
+/// The stored count as [`checks_done`] reads it: unset is 0, and so is a
+/// value that isn't a count (said in the second member, for the console);
+/// the next completed check overwrites it
+#[cfg_attr(not(any(target_arch = "wasm32", test)), allow(dead_code))]
+pub fn stored_count(stored: Option<&str>) -> (u32, Option<String>) {
+    match stored {
+        None => (0, None),
+        Some(text) => match text.trim().parse() {
+            Ok(done) => (done, None),
+            Err(e) => (
+                0,
+                Some(format!(
+                    "{CHECKS_DONE_KEY} holds {text:?}, not a count ({e}); read as 0"
+                )),
+            ),
+        },
+    }
 }
 
 /// base64url (RFC 4648 §5, no padding, as WebAuthn's JSON writes it) to
@@ -370,6 +437,206 @@ mod wasm {
         }
         // The page's whole life: never removed
         wake.forget();
+    }
+
+    /// The check's own button, whose input [`listen_for_attention`] does
+    /// not count (agentkit's `WindowCheckView`: a `button` inside
+    /// `.ui-window-check`)
+    const CHECK_BUTTON: &str = ".ui-window-check button";
+
+    thread_local! {
+        /// The last input counted, by agentkit's `Portal::now` clock: only
+        /// `last_input` is kept (this crate names no chrono of its own)
+        static LAST_INPUT: std::cell::Cell<super::Attention> =
+            std::cell::Cell::new(super::Attention::default());
+        /// An attention event came since the last `attention_changed`
+        /// future was ready (or since the page loaded)
+        static ATTENTION_MOVED: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+        /// The promises waiting for the next attention event
+        static ATTENDING: RefCell<Vec<Function>> = const { RefCell::new(Vec::new()) };
+        /// The attention listeners are on (once per page)
+        static ATTENTION_LISTENING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+
+    /// See [`super::attention`]: `visibilityState` and `hasFocus()` read
+    /// now; a `hasFocus()` that throws is warned and read as not focused
+    pub fn attention() -> super::Attention {
+        listen_for_attention();
+        let document = web_sys::window().and_then(|w| w.document());
+        let visible = document
+            .as_ref()
+            .is_some_and(|d| d.visibility_state() == web_sys::VisibilityState::Visible);
+        let focused = match document.as_ref().map(|d| d.has_focus()) {
+            Some(Ok(focused)) => focused,
+            Some(Err(e)) => {
+                web_sys::console::warn_2(
+                    &"agora-web: document.hasFocus() failed; read as not focused:".into(),
+                    &e,
+                );
+                false
+            }
+            None => false,
+        };
+        super::Attention {
+            visible,
+            focused,
+            last_input: LAST_INPUT.with(|l| l.get().last_input),
+        }
+    }
+
+    /// See [`super::attention_changed`]
+    pub fn attention_changed() -> LocalBoxFuture<'static, ()> {
+        listen_for_attention();
+        if ATTENTION_MOVED.with(|m| m.replace(false)) {
+            return Box::pin(std::future::ready(()));
+        }
+        let promise = Promise::new(&mut |resolve: Function, _reject: Function| {
+            ATTENDING.with(|w| w.borrow_mut().push(resolve));
+        });
+        Box::pin(async move {
+            // It only resolves
+            let _ = Settled::new(promise).await;
+        })
+    }
+
+    /// Wakes every waiting `attention_changed` future, or marks the event
+    /// for the next one when none waits
+    fn attention_moved() {
+        let waiting = ATTENDING.with(|w| std::mem::take(&mut *w.borrow_mut()));
+        if waiting.is_empty() {
+            ATTENTION_MOVED.with(|m| m.set(true));
+            return;
+        }
+        ATTENTION_MOVED.with(|m| m.set(false));
+        for resolve in waiting {
+            if let Err(e) = resolve.call0(&JsValue::NULL) {
+                web_sys::console::warn_2(
+                    &"agora-web: a wait for the tab's attention failed:".into(),
+                    &e,
+                );
+            }
+        }
+    }
+
+    /// Puts the attention listeners on, once: `visibilitychange` on the
+    /// document, `focus` and `blur` on the window, and the inputs
+    /// (`pointerdown`, `keydown`, `touchstart`, trusted only, in the capture
+    /// phase so a handler that stops them can't hide them) that are not
+    /// aimed at the check's own button. Warned on the console when one
+    /// can't be put on (the page then acts on a press only)
+    fn listen_for_attention() {
+        if ATTENTION_LISTENING.with(|l| l.replace(true)) {
+            return;
+        }
+        let Some(window) = web_sys::window() else {
+            web_sys::console::warn_1(
+                &"agora-web: no window, so the passkey check acts on a press only".into(),
+            );
+            return;
+        };
+        let moved = Closure::<dyn Fn(JsValue)>::new(|_event: JsValue| attention_moved());
+        let input = Closure::<dyn Fn(web_sys::Event)>::new(|event: web_sys::Event| {
+            if !event.is_trusted() {
+                return;
+            }
+            let on_the_button = event
+                .target()
+                .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+                .is_some_and(|e| matches!(e.closest(CHECK_BUTTON), Ok(Some(_))));
+            if on_the_button {
+                return;
+            }
+            let now = agora_agentkit::ui::session::Portal::now(&crate::session::ApiPortal);
+            LAST_INPUT.with(|l| {
+                l.set(super::Attention {
+                    last_input: Some(now),
+                    ..super::Attention::default()
+                })
+            });
+            attention_moved();
+        });
+        let on = |target: &web_sys::EventTarget,
+                  event: &str,
+                  listener: &Function,
+                  capture: bool| {
+            if let Err(e) =
+                target.add_event_listener_with_callback_and_bool(event, listener, capture)
+            {
+                web_sys::console::warn_2(
+                    &format!("agora-web: no {event} listener, so the passkey check may not see the tab's attention:").into(),
+                    &e,
+                );
+            }
+        };
+        let moved_fn: &Function = moved.as_ref().unchecked_ref();
+        let input_fn: &Function = input.as_ref().unchecked_ref();
+        on(&window, "focus", moved_fn, false);
+        on(&window, "blur", moved_fn, false);
+        for event in ["pointerdown", "keydown", "touchstart"] {
+            on(&window, event, input_fn, true);
+        }
+        match window.document() {
+            Some(document) => on(&document, "visibilitychange", moved_fn, false),
+            None => web_sys::console::warn_1(
+                &"agora-web: no document, so the passkey check doesn't see the tab hidden or shown"
+                    .into(),
+            ),
+        }
+        // The page's whole life: never removed
+        moved.forget();
+        input.forget();
+    }
+
+    /// `localStorage`, or why it can't be used (warned on the console)
+    fn storage() -> Result<web_sys::Storage, super::StorageRefused> {
+        let refused = |why: &str, e: Option<&JsValue>| {
+            let said = format!(
+                "agora-web: localStorage can't be used ({why}), so the passkey check explains itself every time"
+            );
+            match e {
+                Some(e) => web_sys::console::warn_2(&said.into(), e),
+                None => web_sys::console::warn_1(&said.into()),
+            }
+            super::StorageRefused(match e {
+                Some(e) => format!("{why}: {}", described(e)),
+                None => why.into(),
+            })
+        };
+        let window = web_sys::window().ok_or_else(|| refused("no window", None))?;
+        match window.local_storage() {
+            Ok(Some(storage)) => Ok(storage),
+            Ok(None) => Err(refused("the browser has none", None)),
+            Err(e) => Err(refused("its getter threw", Some(&e))),
+        }
+    }
+
+    /// See [`super::checks_done`]
+    pub fn checks_done() -> Result<u32, super::StorageRefused> {
+        let stored = storage()?.get_item(super::CHECKS_DONE_KEY).map_err(|e| {
+            web_sys::console::warn_2(
+                &"agora-web: reading localStorage failed, so the passkey check explains itself every time:".into(),
+                &e,
+            );
+            super::StorageRefused(described(&e))
+        })?;
+        let (done, odd) = super::stored_count(stored.as_deref());
+        if let Some(odd) = odd {
+            web_sys::console::warn_1(&format!("agora-web: {odd}").into());
+        }
+        Ok(done)
+    }
+
+    /// See [`super::set_checks_done`]
+    pub fn set_checks_done(done: u32) -> Result<(), super::StorageRefused> {
+        storage()?
+            .set_item(super::CHECKS_DONE_KEY, &done.to_string())
+            .map_err(|e| {
+                web_sys::console::warn_2(
+                    &"agora-web: writing localStorage failed, so the passkey check explains itself every time:".into(),
+                    &e,
+                );
+                super::StorageRefused(described(&e))
+            })
     }
 
     /// See [`super::get`]: the prompt is opened here, synchronously
@@ -694,6 +961,34 @@ mod tests {
         assert!(bare.get("authenticatorAttachment").is_none(), "{bare}");
         assert!(bare["response"].get("userHandle").is_none(), "{bare}");
         assert_eq!(bare["clientExtensionResults"], json("{}"));
+    }
+
+    /// The stored count: unset is 0, a count reads as itself, and anything
+    /// else reads as 0 with a reason for the console (the next check
+    /// overwrites it)
+    #[test]
+    fn the_stored_count_is_read_leniently_and_says_so() {
+        assert_eq!(stored_count(None), (0, None));
+        assert_eq!(stored_count(Some("3")), (3, None));
+        assert_eq!(stored_count(Some(" 7 ")), (7, None));
+        for odd in ["", "x", "-1", "4294967296", "1.5"] {
+            let (done, said) = stored_count(Some(odd));
+            assert_eq!(done, 0, "{odd:?}");
+            let said = said.expect(odd);
+            assert!(
+                said.contains(CHECKS_DONE_KEY) && said.contains("read as 0"),
+                "{said}"
+            );
+        }
+    }
+
+    /// Off the browser: not looked at, and no storage, said as a refusal
+    #[test]
+    fn off_the_browser_the_check_acts_on_a_press_only() {
+        assert!(!attention().looked_at());
+        assert_eq!(attention().last_input, None);
+        assert!(checks_done().is_err());
+        assert!(set_checks_done(1).is_err());
     }
 
     /// Wrapped or not, the `publicKey` part is what the prompt takes

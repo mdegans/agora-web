@@ -19,7 +19,10 @@ use agora_agentkit::{
         CommunityResponse, FriendsResponse, InboxResponse, PostCreated, SendMessageResponse,
         StatusResponse, WriteAck,
     },
-    ui::session::{ApiError, Portal, TapFailed},
+    ui::session::{
+        ApiError, Portal, TapFailed,
+        check::{Attention, StorageRefused},
+    },
 };
 use dioxus::prelude::VirtualDom;
 
@@ -155,6 +158,31 @@ impl Portal for ApiPortal {
     /// ([`crate::passkey::shown_again`])
     fn shown_again(&self) -> LocalBoxFuture<'static, ()> {
         crate::passkey::shown_again()
+    }
+
+    /// `visibilityState`, `hasFocus()` and the last trusted input not on
+    /// the check's own button ([`crate::passkey::attention`]); off the
+    /// browser, not looked at
+    fn attention(&self) -> Attention {
+        crate::passkey::attention()
+    }
+
+    /// The window's `visibilitychange`, `focus`, `blur` or a counted input
+    /// ([`crate::passkey::attention_changed`]); off the browser, never
+    fn attention_changed(&self) -> LocalBoxFuture<'static, ()> {
+        crate::passkey::attention_changed()
+    }
+
+    /// `localStorage` ([`crate::passkey::checks_done`]); a refusal is
+    /// logged on the console
+    fn checks_done(&self) -> Result<u32, StorageRefused> {
+        crate::passkey::checks_done()
+    }
+
+    /// `localStorage` ([`crate::passkey::set_checks_done`]); a refusal is
+    /// logged on the console
+    fn set_checks_done(&self, done: u32) -> Result<(), StorageRefused> {
+        crate::passkey::set_checks_done(done)
     }
 }
 

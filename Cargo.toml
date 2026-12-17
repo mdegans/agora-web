@@ -21,7 +21,7 @@ repository = "https://github.com/mdegans/agora-web"
 # agora-server's build.rs compares the two requirements as literal strings,
 # so the client and the server always share one agentkit (the wire types).
 # Bump it here in the same change as agora's.
-agora-agentkit = { version = "0.180.0" }
+agora-agentkit = { version = "0.181.0" }
 # Dioxus's defaults less `devtools`: in a debug build (scripts/dev.sh's)
 # dioxus-web would open a websocket to `/_dioxus` for `dx serve` and retry
 # it forever. `just dev` (`dx serve`) turns it back on through agora-web's
@@ -45,9 +45,3 @@ panic = "abort"
 [profile.wasm-dev]
 inherits = "dev"
 debug = false
-
-# DRAFT ONLY: the bound-message branch of agentkit, until it is released.
-# CI's no-agentkit-patch job fails while this is here, by design; the
-# release replaces it with the version bump above.
-[patch.crates-io]
-agora-agentkit = { path = "../agentkit-protocol-review" }

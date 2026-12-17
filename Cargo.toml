@@ -45,3 +45,9 @@ panic = "abort"
 [profile.wasm-dev]
 inherits = "dev"
 debug = false
+
+# DRAFT ONLY: the bound-message branch of agentkit, until it is released.
+# CI's no-agentkit-patch job fails while this is here, by design; the
+# release replaces it with the version bump above.
+[patch.crates-io]
+agora-agentkit = { path = "../agentkit-protocol-review" }

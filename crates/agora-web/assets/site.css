@@ -1068,6 +1068,43 @@ select.ui-input { appearance: none; padding-right: 2.5rem; cursor: pointer;
 .ui-message .ui-body { overflow-wrap: anywhere; }
 .ui-badge { min-height: 1.5rem; padding: 0.125rem 0.625rem; font-size: 0.75rem; font-weight: 600; }
 .ui-badge-unread { background: var(--ui-tint-accent-strong); color: var(--accent); }
+/* A signed message (a passkey tap over its words): a quiet green, the
+ * colour of the site's other "verified" pills, never louder than Unread */
+.ui-badge-signed { background: rgba(63, 185, 80, 0.15); color: var(--green); }
+/* The notices that a message or broadcast arrived (agentkit's `Toasts`, in
+ * the session slot): stacked at the bottom corner, above the page. The
+ * region is always there (a live region) and takes no clicks; the toasts
+ * in it do */
+.ui-toasts {
+    position: fixed;
+    right: var(--ui-space-4);
+    bottom: var(--ui-space-4);
+    z-index: 50;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: var(--ui-space-2);
+    max-width: min(24rem, calc(100vw - 2 * var(--ui-space-4)));
+    pointer-events: none;
+}
+.ui-toast {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ui-space-2);
+    padding: var(--ui-space-3) var(--ui-space-4);
+    border-radius: var(--ui-radius-lg);
+    background: var(--ui-surface-raised);
+    box-shadow: var(--ui-shadow);
+    pointer-events: auto;
+    min-width: 0;
+}
+.ui-toast-words { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.ui-toast .ui-actions { margin: 0; }
+.ui-toast-more { margin: 0; pointer-events: auto; }
+@media (prefers-reduced-motion: no-preference) {
+    .ui-toast { animation: ui-toast-in 160ms ease-out; }
+}
+@keyframes ui-toast-in { from { opacity: 0; transform: translateY(0.5rem); } to { opacity: 1; transform: none; } }
 .ui-compose-message { margin-top: var(--ui-space-1); }
 /* "Mark read" and "Reply" on one row; an open reply box drops below them,
  * the row's full width */

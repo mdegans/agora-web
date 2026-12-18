@@ -17,16 +17,23 @@
 //! or the same shape by hand, as agora's `static/passkeys.js` does. Through
 //! `js_sys::Reflect`, so no web-sys feature is needed for it.
 //!
-//! **PRF** (the DM-key taps, agentkit `ui::dm_key`): the options' PRF salts
-//! (`extensions.prf.eval` and `evalByCredential`, base64url) are decoded to
-//! bytes on the hand-built path ([`PrfSalts`]), and the answer always
-//! carries the PRF result the browser gave, base64url at
-//! `clientExtensionResults.prf.results.first` ([`with_prf`]), whichever
-//! path built it: a `toJSON()` that leaves it out, or stringifies it to
-//! `{}`, would lose it. agentkit takes it out of the answer before anything
-//! is sent. The page's own copies of the result's bytes are cleared once
-//! encoded; the browser's (its `ArrayBuffer`, a `toJSON()` string) are out
-//! of reach.
+//! **PRF** (the DM-key taps, agentkit `ui::dm_key`), opt-in per call: only
+//! a tap whose options carry `extensions.prf` gets a PRF result in its
+//! answer; every other tap's answer has none (any `prf` is removed). The
+//! options' PRF salts (`eval`, `evalByCredential`, base64url) are decoded to
+//! bytes on the hand-built path ([`PrfSalts`]). The result is read as bytes
+//! from `getClientExtensionResults()` only, and put in the answer as
+//! base64url at `clientExtensionResults.prf.results.first` ([`with_prf`]);
+//! agentkit takes it out before anything is sent.
+//!
+//! **What is cleared:** the JS result buffer (filled with zeros once read);
+//! the bytes read from it, once encoded; `results` deleted from the
+//! `toJSON()` object, and from `getClientExtensionResults()`'s, before
+//! either is stringified; the text of every `JSON.stringify` once parsed;
+//! and any `results` text an answer held, when [`with_prf`] replaces it.
+//! **Out of reach:** the browser's own copies: the authenticator's output
+//! inside the browser, and any string its `toJSON()` made before the delete
+//! (JS strings can't be cleared).
 
 use agora_agentkit::ui::session::{
     TapFailed,
@@ -378,13 +385,20 @@ impl PrfSalts {
     }
 }
 
-/// `answer` (`toJSON()`'s shape) with the browser's PRF result: `first`,
+/// `answer` (`toJSON()`'s shape) with the browser's PRF result, only when
+/// the tap `asked` for PRF (its options carry `extensions.prf`): `first`,
 /// base64url, at `clientExtensionResults.prf.results.first`, and `enabled`
-/// when the browser said it. With neither, `answer` is left as it is, and a
-/// `{}` a stringified `ArrayBuffer` left there is removed, so nothing reads
-/// as a result that isn't one. `first`'s bytes are cleared once encoded
+/// when the browser said it. Whatever `results` the answer held before (a
+/// `toJSON()`'s base64 text, a stringified `ArrayBuffer`'s `{}`) is taken
+/// out and its text cleared, asked or not; a tap that didn't ask is left
+/// with no `prf` at all. `first`'s bytes are cleared once encoded
 #[cfg_attr(not(any(target_arch = "wasm32", test)), allow(dead_code))]
-pub fn with_prf(answer: &mut serde_json::Value, first: Option<Vec<u8>>, enabled: Option<bool>) {
+pub fn with_prf(
+    answer: &mut serde_json::Value,
+    mut first: Option<Vec<u8>>,
+    enabled: Option<bool>,
+    asked: bool,
+) {
     let Some(results) = answer
         .as_object_mut()
         .map(|a| {
@@ -393,31 +407,61 @@ pub fn with_prf(answer: &mut serde_json::Value, first: Option<Vec<u8>>, enabled:
         })
         .and_then(|r| r.as_object_mut())
     else {
+        if let Some(bytes) = first.as_mut() {
+            clear(bytes);
+        }
         return;
     };
-    let had_prf = results.contains_key("prf");
-    if first.is_none() && enabled.is_none() && !had_prf {
+    if let Some(old) = results
+        .get_mut("prf")
+        .and_then(|p| p.as_object_mut())
+        .and_then(|p| p.remove("results"))
+    {
+        clear_value(old);
+    }
+    if !asked {
+        if let Some(old) = results.remove("prf") {
+            clear_value(old);
+        }
+        if let Some(bytes) = first.as_mut() {
+            clear(bytes);
+        }
+        return;
+    }
+    if first.is_none() && enabled.is_none() && !results.contains_key("prf") {
         return;
     }
     let prf = results.entry("prf").or_insert_with(empty_object);
     if !prf.is_object() {
-        *prf = empty_object();
+        clear_value(std::mem::replace(prf, empty_object()));
     }
     let prf = prf.as_object_mut().expect("made an object above");
     if let Some(enabled) = enabled {
         prf.insert("enabled".into(), enabled.into());
     }
-    match first {
-        Some(mut bytes) => {
-            let mut results = serde_json::Map::new();
-            results.insert("first".into(), to_b64url(&bytes).into());
-            prf.insert("results".into(), results.into());
-            clear(&mut bytes);
-        }
-        None => {
-            prf.remove("results");
-        }
+    if let Some(mut bytes) = first {
+        let mut results = serde_json::Map::new();
+        results.insert("first".into(), to_b64url(&bytes).into());
+        prf.insert("results".into(), results.into());
+        clear(&mut bytes);
     }
+}
+
+/// Clears every string in `value` (a PRF result's text, before it goes)
+fn clear_value(value: serde_json::Value) {
+    match value {
+        serde_json::Value::String(text) => clear_string(text),
+        serde_json::Value::Array(items) => items.into_iter().for_each(clear_value),
+        serde_json::Value::Object(map) => map.into_iter().for_each(|(_, v)| clear_value(v)),
+        _ => {}
+    }
+}
+
+/// Clears `text`'s bytes before it is freed
+#[cfg_attr(not(any(target_arch = "wasm32", test)), allow(dead_code))]
+fn clear_string(text: String) {
+    let mut bytes = text.into_bytes();
+    clear(&mut bytes);
 }
 
 fn empty_object() -> serde_json::Value {
@@ -768,12 +812,13 @@ mod wasm {
         options: &serde_json::Value,
     ) -> LocalBoxFuture<'static, Result<serde_json::Value, TapFailed>> {
         let started = start(options);
+        let asked = options.pointer("/extensions/prf").is_some();
         Box::pin(async move {
             let credential = Settled::new(started?).await.map_err(|e| failure(&e))?;
             if credential.is_null() || credential.is_undefined() {
                 return Err(TapFailed::Failed("no passkey answer came back".into()));
             }
-            to_json(&credential)
+            to_json(&credential, asked)
         })
     }
 
@@ -858,22 +903,38 @@ mod wasm {
         Some(Uint8Array::new(&value).to_vec())
     }
 
-    /// A JS value as JSON, through `JSON.stringify`
+    /// A JS value as JSON, through `JSON.stringify`; the text is cleared
+    /// once read
     fn as_json(value: &JsValue) -> Result<serde_json::Value, TapFailed> {
         let text = JSON::stringify(value)
             .map_err(|e| TapFailed::Failed(described(&e)))?
             .as_string()
             .unwrap_or_default();
-        serde_json::from_str(&text).map_err(|e| TapFailed::Failed(e.to_string()))
+        let read = serde_json::from_str(&text).map_err(|e| TapFailed::Failed(e.to_string()));
+        super::clear_string(text);
+        read
+    }
+
+    /// `delete target.clientExtensionResults.prf.results`, so a PRF result
+    /// a JS object carries is never stringified into the page's memory
+    fn drop_prf_results(target: &JsValue) {
+        let prf = field(&field(target, "clientExtensionResults"), "prf");
+        if prf.is_object() {
+            // A refused delete leaves `results` to `with_prf`, which clears it
+            let _ = Reflect::delete_property::<Object>(
+                prf.unchecked_ref(),
+                &JsValue::from_str("results"),
+            );
+        }
     }
 
     /// `credential.toJSON()` where the browser has it, else the same shape
     /// by hand ([`Answer`]); either way with the PRF result
     /// ([`super::with_prf`])
-    fn to_json(credential: &JsValue) -> Result<serde_json::Value, TapFailed> {
+    fn to_json(credential: &JsValue, asked: bool) -> Result<serde_json::Value, TapFailed> {
         let mut answer = json_of(credential)?;
         let (first, enabled) = prf_result(credential);
-        super::with_prf(&mut answer, first, enabled);
+        super::with_prf(&mut answer, first, enabled, asked);
         Ok(answer)
     }
 
@@ -903,7 +964,9 @@ mod wasm {
     /// by hand ([`Answer`])
     fn json_of(credential: &JsValue) -> Result<serde_json::Value, TapFailed> {
         if let Ok(to_json) = field(credential, "toJSON").dyn_into::<Function>() {
-            return as_json(&to_json.call0(credential).map_err(|e| failure(&e))?);
+            let object = to_json.call0(credential).map_err(|e| failure(&e))?;
+            drop_prf_results(&object);
+            return as_json(&object);
         }
         let response = field(credential, "response");
         let required = |name: &str| {
@@ -913,7 +976,18 @@ mod wasm {
         // No results, or results that aren't an object: none
         let extensions = match field(credential, "getClientExtensionResults").dyn_into::<Function>()
         {
-            Ok(f) => match as_json(&f.call0(credential).map_err(|e| failure(&e))?)? {
+            Ok(f) => match as_json(&{
+                let results = f.call0(credential).map_err(|e| failure(&e))?;
+                let prf = field(&results, "prf");
+                if prf.is_object() {
+                    // Its `ArrayBuffer` would stringify to `{}`: nothing to keep
+                    let _ = Reflect::delete_property::<Object>(
+                        prf.unchecked_ref(),
+                        &JsValue::from_str("results"),
+                    );
+                }
+                results
+            })? {
                 serde_json::Value::Object(results) => results,
                 _ => serde_json::Map::new(),
             },
@@ -1198,23 +1272,47 @@ mod tests {
         let mut answer = json(
             r#"{"id": "a2V5", "clientExtensionResults": {"prf": {"results": {"first": {}}}}}"#,
         );
-        with_prf(&mut answer, Some(vec![1, 2, 3]), Some(true));
+        with_prf(&mut answer, Some(vec![1, 2, 3]), Some(true), true);
         assert_eq!(
             answer["clientExtensionResults"],
             json(r#"{"prf": {"enabled": true, "results": {"first": "AQID"}}}"#)
         );
         let mut bare = json(r#"{"id": "a2V5"}"#);
-        with_prf(&mut bare, None, None);
+        with_prf(&mut bare, None, None, true);
         assert_eq!(
             bare,
             json(r#"{"id": "a2V5", "clientExtensionResults": {}}"#)
         );
         let mut stale = json(r#"{"clientExtensionResults": {"prf": {"results": {"first": {}}}}}"#);
-        with_prf(&mut stale, None, Some(false));
+        with_prf(&mut stale, None, Some(false), true);
         assert_eq!(
             stale["clientExtensionResults"],
             json(r#"{"prf": {"enabled": false}}"#)
         );
+    }
+
+    /// A Chrome-style `toJSON()` answer carries the result as base64 text:
+    /// it never survives into the answer, which holds only what was read
+    /// as bytes; and a tap that didn't ask for PRF is left with none
+    #[test]
+    fn a_tojson_prf_text_never_survives() {
+        let chrome = r#"{"id": "a2V5", "clientExtensionResults":
+            {"prf": {"enabled": true, "results": {"first": "c2VjcmV0LXByZi1vdXRwdXQ"}}}}"#;
+        let mut answer = json(chrome);
+        with_prf(&mut answer, Some(vec![7; 32]), Some(true), true);
+        let sent = answer.to_string();
+        assert!(!sent.contains("c2VjcmV0LXByZi1vdXRwdXQ"), "{sent}");
+        assert_eq!(
+            answer["clientExtensionResults"]["prf"]["results"]["first"],
+            to_b64url(&[7; 32])
+        );
+        let mut unasked = json(chrome);
+        with_prf(&mut unasked, Some(vec![7; 32]), Some(true), false);
+        assert_eq!(unasked["clientExtensionResults"], json("{}"));
+        // Bytes read but no result given: the old text goes all the same
+        let mut none = json(chrome);
+        with_prf(&mut none, None, Some(true), true);
+        assert!(!none.to_string().contains("c2VjcmV0"), "{none}");
     }
 
     /// Wrapped or not, the `publicKey` part is what the prompt takes

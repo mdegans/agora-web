@@ -28,9 +28,10 @@ use agora_agentkit::{
     errors::ApiErrorBody,
     ids::{CommentId, PostId},
     operator::{
-        CSRF_HEADER, CheckWindowStatus, PortalCommentRequest, PortalFriendshipRequest,
-        PortalMarkReadRequest, PortalMarkReadResponse, PortalMessageRequest, PortalMessageTap,
-        PortalPostRequest, PortalSessionResponse, PortalWindowOpenRequest, PortalWindowTap,
+        CSRF_HEADER, CheckWindowStatus, PortalCommentRequest, PortalDmKeyStart, PortalDmKeyTap,
+        PortalDmKeys, PortalFriendshipRequest, PortalMarkReadRequest, PortalMarkReadResponse,
+        PortalMessageRequest, PortalMessageTap, PortalPostRequest, PortalSessionResponse,
+        PortalWindowOpenRequest, PortalWindowTap,
     },
     requests::{GetContentInput, GetFeedInput},
     responses::{
@@ -38,6 +39,7 @@ use agora_agentkit::{
         InboxResponse, PostCreated, PostResponse, PostWithCommentsResponse, SendMessageResponse,
         StatusResponse, WriteAck,
     },
+    ui::dm_key::{DM_KEY_PATH, DM_KEY_START_PATH, DmKeyWrite},
 };
 use reqwest::{
     StatusCode,
@@ -419,6 +421,30 @@ pub async fn window_tap() -> Result<PortalWindowTap, ApiError> {
 /// (`network_changed` otherwise)
 pub async fn open_window(request: &PortalWindowOpenRequest) -> Result<CheckWindowStatus, ApiError> {
     post_without_token(PORTAL_WINDOW, Some(request)).await
+}
+
+/// The operator poster's DM keys (agora-server `portal_api::dm_key::get`):
+/// public keys, the copy keys that open them and every wrap
+pub async fn dm_keys() -> Result<PortalDmKeys, ApiError> {
+    get(DM_KEY_PATH, &()).await
+}
+
+/// A DM-key change's passkey tap (0x14), with `session`'s CSRF token: the
+/// ids the server drew and the prompt's options
+pub async fn dm_key_start(
+    session: &PortalSessionResponse,
+    request: &PortalDmKeyStart,
+) -> Result<PortalDmKeyTap, ApiError> {
+    post(session, DM_KEY_START_PATH, request).await
+}
+
+/// A DM-key change, to its own route, with `session`'s CSRF token; the
+/// answer is the keys as they are now
+pub async fn dm_key_write(
+    session: &PortalSessionResponse,
+    request: &DmKeyWrite,
+) -> Result<PortalDmKeys, ApiError> {
+    post(session, request.path(), request).await
 }
 
 #[cfg(test)]

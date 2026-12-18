@@ -10,10 +10,15 @@
 //!
 //! - **Reconnecting is the browser's.** After a dropped connection
 //!   `EventSource` reconnects by itself and sends the last `id:` it saw as
-//!   `Last-Event-ID`, so nothing is missed or repeated. Only when it gives
+//!   `Last-Event-ID`, so the events since are replayed and none repeated.
+//!   A stream agentkit opens again later is a new source with no
+//!   `Last-Event-ID`, which the server starts at now: what arrived in
+//!   between gets no toast, but agentkit reads the inbox on every opening,
+//!   so the count and an open inbox take it in. Only when it gives
 //!   up (`error` with `readyState` `CLOSED`: the server answered with no
 //!   stream, a 401 or 403 once the session or its check window ended, or a
-//!   429) is agentkit told (`FeedSender::ended`); it then asks the session,
+//!   429) is agentkit told (`FeedSender::ended`), and the console warned
+//!   (a browser gives the page no status, so the warning can't say which); it then asks the session,
 //!   and opens a stream again only later, and only for a session that still
 //!   has a poster.
 //! - **One per page, none when signed out.** agentkit asks for a stream
@@ -165,6 +170,12 @@ mod wasm {
                 Closure::<dyn Fn(web_sys::Event)>::new(move |_| {
                     // Connecting again by itself: nothing to say
                     if source.ready_state() == EventSource::CLOSED {
+                        web_sys::console::warn_1(
+                            &"agora-web: the event stream was refused or Agora was unreachable \
+                              (the browser doesn't say which; a fifth tab is refused, at 4 \
+                              streams per poster): no live notices until it opens again"
+                                .into(),
+                        );
                         sender.ended();
                     }
                 })

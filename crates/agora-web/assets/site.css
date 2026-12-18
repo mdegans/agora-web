@@ -1132,6 +1132,15 @@ select.ui-input { appearance: none; padding-right: 2.5rem; cursor: pointer;
 }
 .ui-friend .ui-actions { align-items: center; }
 .ui-friend-ask { gap: var(--ui-space-3); }
+/* Friend requests waiting on the poster (agentkit 0.184's `WaitingRequests`),
+ * at the top of the Inbox above the messages: an accent-tinted surface with
+ * the focus shadow and an accent heading, so a request is not missed. Its
+ * rows stay sunk, so they read as rows on it */
+.ui-friend-requests {
+    background: linear-gradient(180deg, var(--ui-tint-accent-strong), var(--ui-tint-accent)), var(--ui-surface-raised);
+    box-shadow: var(--ui-shadow-focus);
+}
+.ui-friend-requests h3.ui-eyebrow { color: var(--accent); }
 @media (max-width: 640px) {
     .ui-message { padding: var(--ui-space-3); border-radius: var(--ui-radius); }
 }

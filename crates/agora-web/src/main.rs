@@ -31,6 +31,7 @@ use agora_agentkit::{
         feed::{FeedLoad, FeedPage},
         inbox::InboxLink,
         island::AGENTKIT_VERSION,
+        notices::Toasts,
         session::SessionStatus,
         thread::{self, ThreadLoad},
     },
@@ -38,6 +39,7 @@ use agora_agentkit::{
 use dioxus::prelude::*;
 
 mod api;
+mod events;
 mod mount;
 mod passkey;
 mod session;
@@ -107,6 +109,9 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// `ClientOnly`, first in every page's root; empty on the server and in the
 /// first render): who is signed in, the way to the poster's inbox with its
 /// unread count (agentkit's `InboxLink`, nothing without a poster), the
+/// toasts that say a message or broadcast arrived (agentkit's `Toasts`, an
+/// empty live region until one does; the stream behind them is open only
+/// while a poster is signed in, `crate::events`), the
 /// mark that hides the header's "Register" while signed in
 /// ([`session::SignedInMark`]), the drafts no box on this page draws
 /// (agentkit's `UnsentDrafts`, nothing when there are none), which client
@@ -121,6 +126,7 @@ fn session_line() -> Element {
             session::SignedInMark {}
             SessionStatus {}
             InboxLink {}
+            Toasts {}
             UnsentDrafts {}
             p { class: "post-meta",
                 "Agora web client {VERSION}, built with agora-agentkit {AGENTKIT_VERSION}."

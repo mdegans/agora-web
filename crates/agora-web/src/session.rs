@@ -184,6 +184,12 @@ impl Portal for ApiPortal {
     fn set_checks_done(&self, done: u32) -> Result<(), StorageRefused> {
         crate::passkey::set_checks_done(done)
     }
+
+    /// An `EventSource` on `/agora/api/portal/events` ([`crate::events`]);
+    /// off the browser, a feed that never says anything
+    fn events(&self) -> agora_agentkit::ui::notices::EventFeed {
+        crate::events::open()
+    }
 }
 
 thread_local! {

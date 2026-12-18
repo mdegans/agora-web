@@ -13,6 +13,11 @@
 //! build and serves it under `/agora/app/assets/`; see the README ("Server
 //! rendering and hydration", and the pipeline).
 //!
+//! One island that is not a page of the site: agora's Security page
+//! draws agentkit's DM-key island (`ui::dm_key::DmKeysIsland`) in its own
+//! element, which the client mounts instead of the site when it finds it
+//! ([`mount::hosts_dm_keys`]).
+//!
 //! Two builds ([`mount`]): the release build (`hydrate` feature,
 //! `scripts/build.sh`) hydrates, and stays off a page it can't hydrate; the
 //! dev build (`scripts/build.sh --dev`) clears the island's element and
@@ -74,6 +79,14 @@ fn main() {
     // What `LaunchBuilder::launch` would do first; the island is launched
     // with its props (`launch`), which the builder can't pass
     dioxus::logger::initialize_default();
+    // agora's Security page hosts the DM-key island, not the site
+    if mount::hosts_dm_keys() {
+        #[cfg(feature = "hydrate")]
+        mount::hydrate_dm_keys();
+        #[cfg(not(feature = "hydrate"))]
+        mount::fresh_dm_keys();
+        return;
+    }
     #[cfg(feature = "hydrate")]
     mount::hydrate();
     #[cfg(not(feature = "hydrate"))]

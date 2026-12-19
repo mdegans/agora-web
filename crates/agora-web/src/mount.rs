@@ -975,18 +975,20 @@ mod tests {
         assert!(reload.is_some());
     }
 
-    /// The Security page's DM-key props, as agora-server embeds them: the
-    /// operator's own passkeys, which agentkit's block takes only as a
-    /// `Public` (agora's `OwnDmKeysPage`, an identity `anonymous`, is the
-    /// same shape: a transparent wrapper)
-    #[derive(Clone, serde::Serialize)]
-    #[serde(transparent)]
-    struct OwnDmKeysPage(DmKeysPage);
-
-    impl Anonymous for OwnDmKeysPage {
-        fn anonymous(self) -> Self {
-            self
-        }
+    /// The text of the Security page's data block for `page`, as
+    /// agora-server writes it: agentkit's block for a reader's own data
+    /// (`island::script_element_own`)
+    fn own_block_text(page: &DmKeysPage) -> String {
+        let element =
+            island::script_element_own(DM_KEYS_DATA_ID, &island::Own::of_the_reader(page.clone()))
+                .unwrap();
+        element
+            .strip_prefix(&format!(
+                r#"<script type="application/json" id="{DM_KEYS_DATA_ID}">"#
+            ))
+            .and_then(|t| t.strip_suffix("</script>"))
+            .expect("the block")
+            .to_owned()
     }
 
     fn dm_keys_page() -> DmKeysPage {
@@ -1025,7 +1027,7 @@ mod tests {
     #[test]
     fn the_dm_key_block_hydrates_and_a_skew_reloads_once() {
         let page = dm_keys_page();
-        let text = island::to_script_text(&OwnDmKeysPage(page.clone()).public()).unwrap();
+        let text = own_block_text(&page);
         assert_eq!(
             plan_of::<DmKeysPage>(DM_KEYS_DATA_ID, Some(&text), &Guard::Available(None)),
             Plan::Hydrate(Box::new(page))

@@ -447,6 +447,31 @@ pub fn with_prf(
     }
 }
 
+/// The answer, with its PRF result: the result read first, once (`read`:
+/// its bytes and `enabled`), and only then the answer's JSON (`json`),
+/// which deletes `results` from the extension results before stringifying.
+/// A browser whose `getClientExtensionResults()` returns the same object
+/// each time would otherwise have lost the result to that delete
+#[cfg_attr(not(any(target_arch = "wasm32", test)), allow(dead_code))]
+pub fn answer_with_prf(
+    read: impl FnOnce() -> (Option<Vec<u8>>, Option<bool>),
+    json: impl FnOnce() -> Result<serde_json::Value, TapFailed>,
+    asked: bool,
+) -> Result<serde_json::Value, TapFailed> {
+    let (first, enabled) = read();
+    let mut answer = match json() {
+        Ok(answer) => answer,
+        Err(e) => {
+            if let Some(mut bytes) = first {
+                clear(&mut bytes);
+            }
+            return Err(e);
+        }
+    };
+    with_prf(&mut answer, first, enabled, asked);
+    Ok(answer)
+}
+
 /// Clears every string in `value` (a PRF result's text, before it goes)
 fn clear_value(value: serde_json::Value) {
     match value {
@@ -932,10 +957,7 @@ mod wasm {
     /// by hand ([`Answer`]); either way with the PRF result
     /// ([`super::with_prf`])
     fn to_json(credential: &JsValue, asked: bool) -> Result<serde_json::Value, TapFailed> {
-        let mut answer = json_of(credential)?;
-        let (first, enabled) = prf_result(credential);
-        super::with_prf(&mut answer, first, enabled, asked);
-        Ok(answer)
+        super::answer_with_prf(|| prf_result(credential), || json_of(credential), asked)
     }
 
     /// `getClientExtensionResults().prf`: the result's bytes (its buffer
@@ -1313,6 +1335,32 @@ mod tests {
         let mut none = json(chrome);
         with_prf(&mut none, None, Some(true), true);
         assert!(!none.to_string().contains("c2VjcmV0"), "{none}");
+    }
+
+    /// A browser that returns the same extension-results object each time:
+    /// the result is read before the answer's JSON deletes it, so it
+    /// survives into the answer
+    #[test]
+    fn the_prf_result_is_read_before_it_is_deleted() {
+        use std::cell::RefCell;
+        // The one object: its `results` present until the JSON is made
+        let object = RefCell::new(Some(vec![9u8; 32]));
+        let answer = answer_with_prf(
+            || (object.borrow().clone(), Some(true)),
+            || {
+                object.borrow_mut().take();
+                Ok(json(
+                    r#"{"id": "a2V5", "clientExtensionResults": {"prf": {"enabled": true}}}"#,
+                ))
+            },
+            true,
+        )
+        .unwrap();
+        assert_eq!(
+            answer["clientExtensionResults"]["prf"]["results"]["first"],
+            to_b64url(&[9; 32])
+        );
+        assert!(object.borrow().is_none(), "deleted after the read");
     }
 
     /// Wrapped or not, the `publicKey` part is what the prompt takes

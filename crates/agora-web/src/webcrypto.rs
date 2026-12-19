@@ -170,6 +170,16 @@ mod wasm {
                     "the browser gave another key than a private {name} one ({kind:?}, {algorithm:?})"
                 )));
             }
+            // Usable for exactly what it was imported for, nothing more
+            let usages = field(&key, "usages");
+            let only = Array::is_array(&usages)
+                && Array::from(&usages).length() == 1
+                && Array::from(&usages).get(0).as_string().as_deref() == Some(usage);
+            if !only {
+                return Err(KeyRefused::Failed(format!(
+                    "the browser gave the key other uses than {usage} only"
+                )));
+            }
             Ok((subtle, key))
         })
     }

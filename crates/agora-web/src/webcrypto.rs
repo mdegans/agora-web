@@ -11,7 +11,8 @@
 //! [`crate::passkey`] does, so no web-sys feature or crate is added.
 //!
 //! **What is cleared:** the JS copy of the PKCS#8 (filled with zeros once
-//! `importKey` has settled, whatever the outcome), and the JS copy of each
+//! `importKey` has settled, whatever the outcome, by the future
+//! [`hold_x25519`] returns: agentkit always awaits it), and the JS copy of each
 //! agreement's result (once copied into agentkit's `Zeroizing`). **Out of
 //! reach:** the browser's own copies inside WebCrypto.
 
@@ -134,11 +135,19 @@ mod wasm {
             };
             buffer.fill(0, 0, buffer.length());
             let (subtle, key) = outcome?;
-            // Imported as asked: a key the page could read back is refused
+            // Imported as asked: a key the page could read back, or
+            // anything but a private X25519 key, is refused
             if field(&key, "extractable").is_truthy() {
                 return Err(KeyRefused::Failed(
                     "the browser made the key extractable".into(),
                 ));
+            }
+            let kind = field(&key, "type").as_string();
+            let name = field(&field(&key, "algorithm"), "name").as_string();
+            if kind.as_deref() != Some("private") || name.as_deref() != Some("X25519") {
+                return Err(KeyRefused::Failed(format!(
+                    "the browser gave another key than a private X25519 one ({kind:?}, {name:?})"
+                )));
             }
             Ok(Rc::new(Held { subtle, key }) as Rc<dyn HeldX25519>)
         })

@@ -1073,6 +1073,7 @@ mod tests {
                     },
                 ),
             ],
+            ..DmKeysPage::default()
         }
     }
 

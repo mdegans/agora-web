@@ -503,7 +503,7 @@ fn clear(bytes: &mut [u8]) {
 }
 
 #[cfg(target_arch = "wasm32")]
-mod wasm {
+pub(crate) mod wasm {
     use std::{
         cell::RefCell,
         future::Future,
@@ -1030,7 +1030,9 @@ mod wasm {
     }
 
     /// A DOMException's `name: message`, or whatever it says of itself
-    fn described(e: &JsValue) -> String {
+    /// A JS error in words: its `name` and `message` (also
+    /// [`crate::webcrypto`]'s)
+    pub(crate) fn described(e: &JsValue) -> String {
         let name = field(e, "name").as_string();
         let message = field(e, "message").as_string();
         match (name, message) {
@@ -1053,7 +1055,7 @@ mod wasm {
 
     /// A promise as a future, without wasm-bindgen-futures: `then` stores
     /// the outcome and wakes the task
-    struct Settled {
+    pub(crate) struct Settled {
         state: Rc<RefCell<State>>,
         /// Kept alive until the promise settles: resolved, rejected
         _handlers: [Handler; 2],
@@ -1069,7 +1071,7 @@ mod wasm {
     }
 
     impl Settled {
-        fn new(promise: Promise) -> Self {
+        pub(crate) fn new(promise: Promise) -> Self {
             let state = Rc::new(RefCell::new(State::default()));
             let settle = |ok: bool| {
                 let state = state.clone();

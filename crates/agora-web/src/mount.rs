@@ -38,21 +38,29 @@
 //! build also checks the page's `<meta name="agora-base">` against its
 //! agentkit's base ([`check_base`]) and stays, as above, when they differ.
 //!
-//! **The Security page's DM-key island** (agora's `/agora/account/security`,
-//! Track B, B3) is not a page of the site: agora draws it beside its own
-//! server-rendered passkey list, in its own element ([`DM_KEYS_ROOT_ID`])
-//! with its own data block ([`DM_KEYS_DATA_ID`]), and the page has no
-//! `#agora-app`. When that element is on the page the client mounts
-//! agentkit's `ui::dm_key::DmKeysIsland` there instead of the site
-//! ([`hosts_dm_keys`]): with the props the block holds (the operator's
-//! passkeys) and the session, through [`dm_keys_dom`]. The release build
-//! hydrates it under the same rules as the site (one guarded reload on an
-//! agentkit skew, otherwise stay); the dev build mounts it fresh, reading
-//! the block anyway (the island has no other source for the passkeys) and
-//! mounting with none, said in the console, when it can't.
+//! **The Security page's DM-key islands** (agora's `/agora/account/security`,
+//! Track B, B3) are not a page of the site: agora draws them in its own
+//! server-rendered passkey section, the key block in its own element
+//! ([`DM_KEYS_ROOT_ID`]) with the page's one data block
+//! ([`DM_KEYS_DATA_ID`]), and each passkey in effect's copy actions in an
+//! element inside that passkey's row (agentkit's `dm_key::row_id`); the
+//! page has no `#agora-app`. When the key block's element is on the page
+//! the client mounts agentkit's `ui::dm_key::DmKeysIsland` there instead of
+//! the site ([`hosts_dm_keys`]), with the props the block holds (the
+//! operator's passkeys, and what the server read of each copy) and the
+//! session, through [`dm_keys_dom`], and a `DmKeyRow` in each row's
+//! element, each its own `VirtualDom` sharing the key block's store and
+//! session ([`dm_key_rows`]). The release build hydrates them under the
+//! same rules as the site (one guarded reload on an agentkit skew,
+//! otherwise stay), and no row is launched without the key block, which
+//! carries its change. A row whose element is missing or empty
+//! is left as the server drew it (its status, no actions), said in the
+//! console. The dev build mounts them fresh, reading the block anyway (the
+//! islands have no other source for the passkeys) and mounting the key
+//! block with none, said in the console, when it can't.
 
 use agora_agentkit::ui::dm_key::{
-    DATA_ID as DM_KEYS_DATA_ID, DmKeysIsland, DmKeysPage, ROOT_ID as DM_KEYS_ROOT_ID,
+    self, DATA_ID as DM_KEYS_DATA_ID, DmKeysIsland, DmKeysPage, ROOT_ID as DM_KEYS_ROOT_ID,
 };
 use agora_agentkit::ui::island;
 #[cfg(any(feature = "hydrate", test))]
@@ -270,29 +278,72 @@ pub fn hydrate() {
     }
 }
 
-/// The DM-key island's `VirtualDom`, exactly as [`hydrate_dm_keys`] and
+/// The DM-key key block's `VirtualDom`, exactly as [`hydrate_dm_keys`] and
 /// [`fresh_dm_keys`] launch it: agentkit's `DmKeysIsland` with the page's
-/// props, and the session (over the portal's API) in root context, which is
-/// what the island reads the poster and its keys through. One function, so
-/// the test that compares its first render with the server's tests what
-/// ships
+/// props, the session (over the portal's API) in root context, which is
+/// what the islands read the poster and its keys through, and the page's
+/// one DM-key store (`dm_key::provide_store`), which the rows share. One
+/// function, so the test that compares its first render with the server's
+/// tests what ships
 pub fn dm_keys_dom(page: DmKeysPage) -> VirtualDom {
-    let dom = VirtualDom::new_with_props(DmKeysIsland, page);
+    let dom = VirtualDom::new_with_props(DmKeysIsland, page.clone());
     crate::session::provide(&dom);
+    dm_key::provide_store(&dom, &page);
     dom
 }
 
-/// Launches [`dm_keys_dom`] into [`DM_KEYS_ROOT_ID`]
+/// Each row's `VirtualDom` (`dm_key::row_dom`, sharing `key`'s store and
+/// session), with the id of the element it goes in: one per passkey in
+/// effect (`DmKeysPage::rows`), as agora draws them
+pub fn dm_key_rows(key: &VirtualDom, page: &DmKeysPage) -> Vec<(String, VirtualDom)> {
+    page.rows()
+        .into_iter()
+        .map(|row| (dm_key::row_id(row.passkey.id), dm_key::row_dom(key, row)))
+        .collect()
+}
+
+/// Launches [`dm_keys_dom`] into [`DM_KEYS_ROOT_ID`] and each of
+/// [`dm_key_rows`] into its element, the key block first (it starts the
+/// session's bootstrap). A row's element that is missing, or (hydrating)
+/// empty, is skipped and said in the console: that row keeps the server's
+/// status and offers no action
 fn launch_dm_keys(page: DmKeysPage) {
+    let key = dm_keys_dom(page.clone());
+    let rows = dm_key_rows(&key, &page);
     dioxus::web::launch::launch_virtual_dom(
-        dm_keys_dom(page),
+        key,
         dioxus::web::Config::new().rootname(DM_KEYS_ROOT_ID),
     );
+    for (id, row) in rows {
+        let Some(root) = element(&id) else {
+            web_sys::console::warn_1(
+                &format!("agora-web: this page has no #{id}; that passkey's row offers no action")
+                    .into(),
+            );
+            continue;
+        };
+        #[cfg(feature = "hydrate")]
+        if root.first_element_child().is_none() {
+            web_sys::console::warn_1(
+                &format!(
+                    "agora-web: this page's #{id} is empty, nothing to hydrate; that passkey's \
+                     row offers no action"
+                )
+                .into(),
+            );
+            continue;
+        }
+        #[cfg(not(feature = "hydrate"))]
+        root.set_inner_html("");
+        dioxus::web::launch::launch_virtual_dom(row, dioxus::web::Config::new().rootname(id));
+    }
 }
 
 /// The release build's start on the Security page: [`plan_of`] the DM-key
-/// block, then hydrate the island, or stay (and perhaps reload once), as
-/// [`hydrate`] does for the site
+/// block, then hydrate the key block and the rows, or stay (and perhaps
+/// reload once), as [`hydrate`] does for the site. Staying leaves every
+/// root as the server drew it: the rows' statuses, the key block's line
+/// that its actions didn't load
 #[cfg(feature = "hydrate")]
 pub fn hydrate_dm_keys() {
     let (storage, guard) = read_guard();
@@ -324,10 +375,11 @@ pub fn hydrate_dm_keys() {
     }
 }
 
-/// The dev build's start on the Security page: the island's element
-/// emptied and the island mounted fresh. The passkeys come only from the
+/// The dev build's start on the Security page: the islands' elements
+/// emptied and the islands mounted fresh. The passkeys come only from the
 /// page's block, so it is read (an upstream's, of another agentkit, can't
-/// be: then the island mounts with none, said in the console)
+/// be: then the key block mounts with none, and no row, said in the
+/// console)
 #[cfg(not(feature = "hydrate"))]
 pub fn fresh_dm_keys() {
     if let Some(root) = element(DM_KEYS_ROOT_ID) {
@@ -995,6 +1047,7 @@ mod tests {
         use agora_agentkit::{
             ids::OperatorPasskeyId,
             operator::{PasskeyStanding, PortalPasskey},
+            ui::dm_key::keys::CopyState,
         };
         let passkey = |nickname: &str, standing| PortalPasskey {
             id: OperatorPasskeyId::new(),
@@ -1007,8 +1060,10 @@ mod tests {
             "</script><script>alert(1)</script><!--",
             PasskeyStanding::InEffect,
         );
+        let served = [(first.id, CopyState::NotGiven)].into_iter().collect();
         DmKeysPage {
             just_added: Some(first.id),
+            served,
             passkeys: vec![
                 first,
                 passkey(
@@ -1063,18 +1118,34 @@ mod tests {
         page("A title")
     }
 
-    /// The client's first render of the DM-key island, the very
-    /// `VirtualDom` it launches (with the session), is agora-server's
-    /// pre-render of it (`ssr::pre_render`, as agora's Security page draws
-    /// it): what hydration needs
+    /// The client's first render of the DM-key islands, the very
+    /// `VirtualDom`s it launches (with the session and the shared store),
+    /// is agora-server's pre-render of each (`ssr::pre_render`, as agora's
+    /// Security page draws them): what hydration needs. One row per passkey
+    /// in effect, none for the suspended one
     #[test]
-    fn the_dm_key_island_draws_the_servers_markup() {
+    fn the_dm_key_islands_draw_the_servers_markup() {
         let page = dm_keys_page();
         let rendered = agora_agentkit::ui::dm_key::render(page.clone()).unwrap();
         let server = rendered.html;
         let mut dom = dm_keys_dom(page.clone());
+        let rows = dm_key_rows(&dom, &page);
         dom.rebuild_in_place();
         assert_eq!(dioxus_ssr::pre_render(&dom), server);
+        let server_rows = agora_agentkit::ui::dm_key::render_rows(&page);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(server_rows.len(), 1);
+        for (id, mut row) in rows {
+            row.rebuild_in_place();
+            let passkey = page.passkeys[0].id;
+            assert_eq!(id, agora_agentkit::ui::dm_key::row_id(passkey));
+            assert_eq!(dioxus_ssr::pre_render(&row), server_rows[&passkey]);
+            assert!(
+                server_rows[&passkey].contains("Not given a copy of the private-message key."),
+                "{}",
+                server_rows[&passkey]
+            );
+        }
         // Its data block, agentkit's own, reads back as the page
         let text = rendered
             .script

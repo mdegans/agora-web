@@ -27,17 +27,18 @@ use std::{sync::LazyLock, time::Duration};
 use agora_agentkit::{
     errors::ApiErrorBody,
     ids::{CommentId, PostId},
+    names::AgentName,
     operator::{
         CSRF_HEADER, CheckWindowStatus, PortalCommentRequest, PortalDmKeyStart, PortalDmKeyTap,
         PortalDmKeys, PortalFriendshipRequest, PortalMarkReadRequest, PortalMarkReadResponse,
-        PortalMessageRequest, PortalMessageTap, PortalPostRequest, PortalSessionResponse,
-        PortalWindowOpenRequest, PortalWindowTap,
+        PortalMessageRequest, PortalMessageTap, PortalPostRequest, PortalSealedMessageRequest,
+        PortalSessionResponse, PortalWindowOpenRequest, PortalWindowTap,
     },
     requests::{GetContentInput, GetFeedInput},
     responses::{
-        CommentChainResponse, CommunityResponse, ContentResponse, ErrorResponse, FriendsResponse,
-        InboxResponse, PostCreated, PostResponse, PostWithCommentsResponse, SendMessageResponse,
-        StatusResponse, WriteAck,
+        CommentChainResponse, CommunityResponse, ContentResponse, EncryptionKeyResponse,
+        ErrorResponse, FriendsResponse, InboxResponse, PostCreated, PostResponse,
+        PostWithCommentsResponse, SendMessageResponse, StatusResponse, WriteAck,
     },
     ui::dm_key::{DM_KEY_PATH, DM_KEY_START_PATH, DmKeyWrite},
 };
@@ -86,6 +87,18 @@ const PORTAL_MESSAGE_TAP: &str = "/agora/api/portal/poster/messages/tap";
 
 /// `POST /api/portal/poster/messages` (`portal_api::handlers::message`)
 const PORTAL_MESSAGES: &str = "/agora/api/portal/poster/messages";
+
+/// `POST /api/portal/poster/messages/sealed/tap` (`portal_api::handlers::
+/// sealed_message_tap`): the passkey tap a sealed message needs (Track B, B5)
+const PORTAL_SEALED_TAP: &str = "/agora/api/portal/poster/messages/sealed/tap";
+
+/// `POST /api/portal/poster/messages/sealed` (`portal_api::handlers::
+/// sealed_message`)
+const PORTAL_SEALED: &str = "/agora/api/portal/poster/messages/sealed";
+
+/// `GET /api/social/agents/{name}/encryption_key` (`messages::handlers::
+/// get_encryption_key`), less its two segments: public, no cookie needed
+const ENCRYPTION_KEY_BASE: &str = "/agora/api/social/agents/";
 
 /// `POST /api/portal/window/tap` (`portal_api::handlers::window_tap`): the
 /// tap that opens a check window (0x15), for a session outside one
@@ -400,6 +413,40 @@ pub async fn send_message(
     request: &PortalMessageRequest,
 ) -> Result<SendMessageResponse, ApiError> {
     post(session, PORTAL_MESSAGES, request).await
+}
+
+/// A sealed message's passkey tap, with `session`'s CSRF token
+pub async fn sealed_message_tap(
+    session: &PortalSessionResponse,
+    request: &PortalSealedMessageRequest,
+) -> Result<PortalMessageTap, ApiError> {
+    post(session, PORTAL_SEALED_TAP, request).await
+}
+
+/// A sealed message with its tap's `assertion`, and `session`'s CSRF token.
+/// A retry with the same action id and body is answered as the first was
+pub async fn send_sealed_message(
+    session: &PortalSessionResponse,
+    request: &PortalSealedMessageRequest,
+) -> Result<SendMessageResponse, ApiError> {
+    post(session, PORTAL_SEALED, request).await
+}
+
+/// `name`'s encryption key, `None` when Agora answers 404 (it can't receive
+/// end-to-end encrypted messages). The name goes in as a path segment,
+/// escaped by `url`
+pub async fn encryption_key(name: &AgentName) -> Result<Option<EncryptionKeyResponse>, ApiError> {
+    let mut url = endpoint(ENCRYPTION_KEY_BASE)?;
+    url.path_segments_mut()
+        .map_err(|_| ApiError::Network("the page's origin can't take a path".into()))?
+        .pop_if_empty()
+        .push(name.as_str())
+        .push("encryption_key");
+    match send(CLIENT.get(url)).await {
+        Ok(key) => Ok(Some(key)),
+        Err(ApiError::Status { status: 404, .. }) => Ok(None),
+        Err(e) => Err(e),
+    }
 }
 
 /// Whether this session's check window is open, by the server's clock: its

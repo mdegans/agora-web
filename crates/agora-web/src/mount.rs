@@ -51,7 +51,9 @@
 //! the block anyway (the island has no other source for the passkeys) and
 //! mounting with none, said in the console, when it can't.
 
-use agora_agentkit::ui::dm_key::{DmKeysIsland, DmKeysIslandProps, DmKeysPage};
+use agora_agentkit::ui::dm_key::{
+    DATA_ID as DM_KEYS_DATA_ID, DmKeysIsland, DmKeysPage, ROOT_ID as DM_KEYS_ROOT_ID,
+};
 use agora_agentkit::ui::island;
 #[cfg(any(feature = "hydrate", test))]
 use agora_agentkit::ui::island::{DATA_ID, IslandError};
@@ -73,16 +75,6 @@ use dioxus::history::MemoryHistory;
 use dioxus::prelude::VirtualDom;
 #[cfg(any(feature = "hydrate", test))]
 use serde::de::DeserializeOwned;
-
-/// The element agora's Security page draws the DM-key island in. The same
-/// string as agora-server's `web::dm_keys::DM_KEYS_ROOT_ID`: until agentkit's
-/// `ui::dm_key` names it once for both (asked for in agora-agentkit#373),
-/// agora's page test and this crate's pin it
-pub const DM_KEYS_ROOT_ID: &str = "agora-dm-keys";
-
-/// The DM-key island's data block (agora-server's
-/// `web::dm_keys::DM_KEYS_DATA_ID`): a [`DmKeysPage`]
-pub const DM_KEYS_DATA_ID: &str = "agora-dm-keys-data";
 
 /// The `sessionStorage` key of the reload guard: its value is the
 /// `"<page's agentkit> -> <client's agentkit>"` pair last reloaded for
@@ -285,7 +277,7 @@ pub fn hydrate() {
 /// the test that compares its first render with the server's tests what
 /// ships
 pub fn dm_keys_dom(page: DmKeysPage) -> VirtualDom {
-    let dom = VirtualDom::new_with_props(DmKeysIsland, DmKeysIslandProps { page });
+    let dom = VirtualDom::new_with_props(DmKeysIsland, page);
     crate::session::provide(&dom);
     dom
 }
@@ -1076,13 +1068,20 @@ mod tests {
     #[test]
     fn the_dm_key_island_draws_the_servers_markup() {
         let page = dm_keys_page();
-        let server = agora_agentkit::ui::ssr::pre_render(
-            DmKeysIsland,
-            DmKeysIslandProps { page: page.clone() },
-        );
-        let mut dom = dm_keys_dom(page);
+        let rendered = agora_agentkit::ui::dm_key::render(page.clone()).unwrap();
+        let server = rendered.html;
+        let mut dom = dm_keys_dom(page.clone());
         dom.rebuild_in_place();
         assert_eq!(dioxus_ssr::pre_render(&dom), server);
+        // Its data block, agentkit's own, reads back as the page
+        let text = rendered
+            .script
+            .strip_prefix(&format!(
+                r#"<script type="application/json" id="{DM_KEYS_DATA_ID}">"#
+            ))
+            .and_then(|t| t.strip_suffix("</script>"))
+            .expect("the block");
+        assert_eq!(island::from_script_text::<DmKeysPage>(text).unwrap(), page);
         assert!(
             server.contains(agora_agentkit::ui::dm_key::HEADING),
             "{server}"

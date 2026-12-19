@@ -16,6 +16,24 @@
 //! it and by hand otherwise; the answer is `PublicKeyCredential.toJSON()`,
 //! or the same shape by hand, as agora's `static/passkeys.js` does. Through
 //! `js_sys::Reflect`, so no web-sys feature is needed for it.
+//!
+//! **PRF** (the DM-key taps, agentkit `ui::dm_key`), opt-in per call: only
+//! a tap whose options carry `extensions.prf` gets a PRF result in its
+//! answer; every other tap's answer has none (any `prf` is removed). The
+//! options' PRF salts (`eval`, `evalByCredential`, base64url) are decoded to
+//! bytes on the hand-built path ([`PrfSalts`]). The result is read as bytes
+//! from `getClientExtensionResults()` only, and put in the answer as
+//! base64url at `clientExtensionResults.prf.results.first` ([`with_prf`]);
+//! agentkit takes it out before anything is sent.
+//!
+//! **What is cleared:** the JS result buffer (filled with zeros once read);
+//! the bytes read from it, once encoded; `results` deleted from the
+//! `toJSON()` object, and from `getClientExtensionResults()`'s, before
+//! either is stringified; the text of every `JSON.stringify` once parsed;
+//! and any `results` text an answer held, when [`with_prf`] replaces it.
+//! **Out of reach:** the browser's own copies: the authenticator's output
+//! inside the browser, and any string its `toJSON()` made before the delete
+//! (JS strings can't be cleared).
 
 use agora_agentkit::ui::session::{
     TapFailed,
@@ -192,13 +210,13 @@ pub fn to_b64url(bytes: &[u8]) -> String {
 /// without `PublicKeyCredential.parseRequestOptionsFromJSON`: the
 /// challenge, and each allowed credential's id in the options' order.
 ///
-/// Only these are decoded. The options' `extensions` are passed on as
-/// they came, so a binary member inside them (PRF's salts, say) would
-/// reach the browser as text, not bytes; and only `publicKey` is passed to
-/// `credentials.get`, so a `mediation` beside it is dropped. Both are fine
-/// only while the message tap asks for no extensions and no mediation
-/// (agora `security::start_message_tap`): one that does needs them decoded
-/// here too, or the hand-built path refused for it.
+/// Only these, and PRF's salts ([`PrfSalts`]), are decoded. Any other
+/// binary member of the options' `extensions` would reach the browser as
+/// text, not bytes; and only `publicKey` is passed to `credentials.get`, so
+/// a `mediation` beside it is dropped. Both are fine only while no tap asks
+/// for another extension or for mediation (agora's message, window and
+/// DM-key taps ask for neither): one that does needs it decoded here too,
+/// or the hand-built path refused for it.
 #[cfg_attr(not(any(target_arch = "wasm32", test)), allow(dead_code))]
 #[derive(Debug, PartialEq)]
 pub struct RequestBinary {
@@ -244,8 +262,8 @@ impl RequestBinary {
 ///
 /// `extensions` is `getClientExtensionResults()` through `JSON.stringify`,
 /// so a binary member in it is not encoded (an `ArrayBuffer` stringifies
-/// to `{}`); fine only while the message tap asks for no extensions (see
-/// [`RequestBinary`]).
+/// to `{}`); PRF's result is put in afterwards ([`with_prf`]), and no tap
+/// asks for another extension (see [`RequestBinary`]).
 #[cfg_attr(not(any(target_arch = "wasm32", test)), allow(dead_code))]
 #[derive(Debug, Default)]
 pub struct Answer {
@@ -309,6 +327,181 @@ impl Answer {
     }
 }
 
+/// PRF's salts in the request options (WebAuthn's `prf` extension input),
+/// decoded from base64url for a browser without
+/// `parseRequestOptionsFromJSON`: `eval.first` and each
+/// `evalByCredential` entry's `first`, the entry's key (a credential id,
+/// base64url in both forms) kept as text. A `second` is refused: no tap
+/// asks for one
+#[cfg_attr(not(any(target_arch = "wasm32", test)), allow(dead_code))]
+#[derive(Debug, Default, PartialEq)]
+pub struct PrfSalts {
+    pub eval: Option<Vec<u8>>,
+    pub by_credential: Vec<(String, Vec<u8>)>,
+}
+
+#[cfg_attr(not(any(target_arch = "wasm32", test)), allow(dead_code))]
+impl PrfSalts {
+    /// Reads them from the options' `publicKey` part, or says which isn't
+    /// base64url
+    pub fn of(options: &serde_json::Value) -> Result<Self, TapFailed> {
+        let Some(prf) = options.pointer("/extensions/prf") else {
+            return Ok(Self::default());
+        };
+        let salt = |values: &serde_json::Value, what: &str| {
+            if values.get("second").is_some() {
+                return Err(TapFailed::Failed(format!(
+                    "the tap's PRF {what} asks for a second salt, which this page doesn't send"
+                )));
+            }
+            values
+                .get("first")
+                .and_then(|f| f.as_str())
+                .and_then(from_b64url)
+                .ok_or_else(|| TapFailed::Failed(format!("the tap's PRF {what} isn't base64url")))
+        };
+        let eval = prf.get("eval").map(|e| salt(e, "salt")).transpose()?;
+        let by_credential = match prf.get("evalByCredential") {
+            None | Some(serde_json::Value::Null) => Vec::new(),
+            Some(serde_json::Value::Object(map)) => map
+                .iter()
+                .map(|(id, values)| {
+                    from_b64url(id).ok_or_else(|| {
+                        TapFailed::Failed("a PRF salt's credential id isn't base64url".into())
+                    })?;
+                    Ok((id.clone(), salt(values, "salt for a credential")?))
+                })
+                .collect::<Result<_, TapFailed>>()?,
+            Some(_) => {
+                return Err(TapFailed::Failed(
+                    "the tap's evalByCredential isn't a map".into(),
+                ));
+            }
+        };
+        Ok(Self {
+            eval,
+            by_credential,
+        })
+    }
+}
+
+/// `answer` (`toJSON()`'s shape) with the browser's PRF result, only when
+/// the tap `asked` for PRF (its options carry `extensions.prf`): `first`,
+/// base64url, at `clientExtensionResults.prf.results.first`, and `enabled`
+/// when the browser said it. Whatever `results` the answer held before (a
+/// `toJSON()`'s base64 text, a stringified `ArrayBuffer`'s `{}`) is taken
+/// out and its text cleared, asked or not; a tap that didn't ask is left
+/// with no `prf` at all. `first`'s bytes are cleared once encoded
+#[cfg_attr(not(any(target_arch = "wasm32", test)), allow(dead_code))]
+pub fn with_prf(
+    answer: &mut serde_json::Value,
+    mut first: Option<Vec<u8>>,
+    enabled: Option<bool>,
+    asked: bool,
+) {
+    let Some(results) = answer
+        .as_object_mut()
+        .map(|a| {
+            a.entry("clientExtensionResults")
+                .or_insert_with(empty_object)
+        })
+        .and_then(|r| r.as_object_mut())
+    else {
+        if let Some(bytes) = first.as_mut() {
+            clear(bytes);
+        }
+        return;
+    };
+    if let Some(old) = results
+        .get_mut("prf")
+        .and_then(|p| p.as_object_mut())
+        .and_then(|p| p.remove("results"))
+    {
+        clear_value(old);
+    }
+    if !asked {
+        if let Some(old) = results.remove("prf") {
+            clear_value(old);
+        }
+        if let Some(bytes) = first.as_mut() {
+            clear(bytes);
+        }
+        return;
+    }
+    if first.is_none() && enabled.is_none() && !results.contains_key("prf") {
+        return;
+    }
+    let prf = results.entry("prf").or_insert_with(empty_object);
+    if !prf.is_object() {
+        clear_value(std::mem::replace(prf, empty_object()));
+    }
+    let prf = prf.as_object_mut().expect("made an object above");
+    if let Some(enabled) = enabled {
+        prf.insert("enabled".into(), enabled.into());
+    }
+    if let Some(mut bytes) = first {
+        let mut results = serde_json::Map::new();
+        results.insert("first".into(), to_b64url(&bytes).into());
+        prf.insert("results".into(), results.into());
+        clear(&mut bytes);
+    }
+}
+
+/// The answer, with its PRF result: the result read first, once (`read`:
+/// its bytes and `enabled`), and only then the answer's JSON (`json`),
+/// which deletes `results` from the extension results before stringifying.
+/// A browser whose `getClientExtensionResults()` returns the same object
+/// each time would otherwise have lost the result to that delete
+#[cfg_attr(not(any(target_arch = "wasm32", test)), allow(dead_code))]
+pub fn answer_with_prf(
+    read: impl FnOnce() -> (Option<Vec<u8>>, Option<bool>),
+    json: impl FnOnce() -> Result<serde_json::Value, TapFailed>,
+    asked: bool,
+) -> Result<serde_json::Value, TapFailed> {
+    let (first, enabled) = read();
+    let mut answer = match json() {
+        Ok(answer) => answer,
+        Err(e) => {
+            if let Some(mut bytes) = first {
+                clear(&mut bytes);
+            }
+            return Err(e);
+        }
+    };
+    with_prf(&mut answer, first, enabled, asked);
+    Ok(answer)
+}
+
+/// Clears every string in `value` (a PRF result's text, before it goes)
+fn clear_value(value: serde_json::Value) {
+    match value {
+        serde_json::Value::String(text) => clear_string(text),
+        serde_json::Value::Array(items) => items.into_iter().for_each(clear_value),
+        serde_json::Value::Object(map) => map.into_iter().for_each(|(_, v)| clear_value(v)),
+        _ => {}
+    }
+}
+
+/// Clears `text`'s bytes before it is freed
+#[cfg_attr(not(any(target_arch = "wasm32", test)), allow(dead_code))]
+fn clear_string(text: String) {
+    let mut bytes = text.into_bytes();
+    clear(&mut bytes);
+}
+
+fn empty_object() -> serde_json::Value {
+    serde_json::Map::new().into()
+}
+
+/// Overwrites `bytes` with zeros, in writes the compiler keeps
+fn clear(bytes: &mut [u8]) {
+    for b in bytes.iter_mut() {
+        // SAFETY: `b` is a valid, aligned, exclusive reference
+        unsafe { std::ptr::write_volatile(b, 0) };
+    }
+    std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
+}
+
 #[cfg(target_arch = "wasm32")]
 mod wasm {
     use std::{
@@ -325,7 +518,7 @@ mod wasm {
         wasm_bindgen::{JsCast, JsValue, closure::Closure},
     };
 
-    use super::{Answer, LocalBoxFuture, RequestBinary};
+    use super::{Answer, LocalBoxFuture, PrfSalts, RequestBinary};
 
     /// See [`super::after`]. `setTimeout` takes a signed 32-bit count of
     /// milliseconds; agentkit never asks for more than 20 days
@@ -644,12 +837,13 @@ mod wasm {
         options: &serde_json::Value,
     ) -> LocalBoxFuture<'static, Result<serde_json::Value, TapFailed>> {
         let started = start(options);
+        let asked = options.pointer("/extensions/prf").is_some();
         Box::pin(async move {
             let credential = Settled::new(started?).await.map_err(|e| failure(&e))?;
             if credential.is_null() || credential.is_undefined() {
                 return Err(TapFailed::Failed("no passkey answer came back".into()));
             }
-            to_json(&credential)
+            to_json(&credential, asked)
         })
     }
 
@@ -702,11 +896,20 @@ mod wasm {
             return parse.call1(&class, &parsed).map_err(|e| failure(&e));
         }
         let binary = RequestBinary::of(options)?;
+        let salts = PrfSalts::of(options)?;
         set(&parsed, "challenge", &bytes(&binary.challenge))?;
         if let Ok(allowed) = field(&parsed, "allowCredentials").dyn_into::<Array>() {
             for (credential, id) in allowed.iter().zip(&binary.allowed) {
                 set(&credential, "id", &bytes(id))?;
             }
+        }
+        let prf = field(&field(&parsed, "extensions"), "prf");
+        if let Some(salt) = &salts.eval {
+            set(&field(&prf, "eval"), "first", &bytes(salt))?;
+        }
+        let by_credential = field(&prf, "evalByCredential");
+        for (id, salt) in &salts.by_credential {
+            set(&field(&by_credential, id), "first", &bytes(salt))?;
         }
         Ok(parsed)
     }
@@ -725,20 +928,67 @@ mod wasm {
         Some(Uint8Array::new(&value).to_vec())
     }
 
-    /// A JS value as JSON, through `JSON.stringify`
+    /// A JS value as JSON, through `JSON.stringify`; the text is cleared
+    /// once read
     fn as_json(value: &JsValue) -> Result<serde_json::Value, TapFailed> {
         let text = JSON::stringify(value)
             .map_err(|e| TapFailed::Failed(described(&e)))?
             .as_string()
             .unwrap_or_default();
-        serde_json::from_str(&text).map_err(|e| TapFailed::Failed(e.to_string()))
+        let read = serde_json::from_str(&text).map_err(|e| TapFailed::Failed(e.to_string()));
+        super::clear_string(text);
+        read
+    }
+
+    /// `delete target.clientExtensionResults.prf.results`, so a PRF result
+    /// a JS object carries is never stringified into the page's memory
+    fn drop_prf_results(target: &JsValue) {
+        let prf = field(&field(target, "clientExtensionResults"), "prf");
+        if prf.is_object() {
+            // A refused delete leaves `results` to `with_prf`, which clears it
+            let _ = Reflect::delete_property::<Object>(
+                prf.unchecked_ref(),
+                &JsValue::from_str("results"),
+            );
+        }
+    }
+
+    /// `credential.toJSON()` where the browser has it, else the same shape
+    /// by hand ([`Answer`]); either way with the PRF result
+    /// ([`super::with_prf`])
+    fn to_json(credential: &JsValue, asked: bool) -> Result<serde_json::Value, TapFailed> {
+        super::answer_with_prf(|| prf_result(credential), || json_of(credential), asked)
+    }
+
+    /// `getClientExtensionResults().prf`: the result's bytes (its buffer
+    /// then cleared) and `enabled`
+    fn prf_result(credential: &JsValue) -> (Option<Vec<u8>>, Option<bool>) {
+        let Ok(results) = field(credential, "getClientExtensionResults").dyn_into::<Function>()
+        else {
+            return (None, None);
+        };
+        let Ok(results) = results.call0(credential) else {
+            return (None, None);
+        };
+        let prf = field(&results, "prf");
+        let enabled = field(&prf, "enabled").as_bool();
+        let first = field(&field(&prf, "results"), "first");
+        if first.is_null() || first.is_undefined() {
+            return (None, enabled);
+        }
+        let view = Uint8Array::new(&first);
+        let bytes = view.to_vec();
+        view.fill(0, 0, view.length());
+        (Some(bytes), enabled)
     }
 
     /// `credential.toJSON()` where the browser has it, else the same shape
     /// by hand ([`Answer`])
-    fn to_json(credential: &JsValue) -> Result<serde_json::Value, TapFailed> {
+    fn json_of(credential: &JsValue) -> Result<serde_json::Value, TapFailed> {
         if let Ok(to_json) = field(credential, "toJSON").dyn_into::<Function>() {
-            return as_json(&to_json.call0(credential).map_err(|e| failure(&e))?);
+            let object = to_json.call0(credential).map_err(|e| failure(&e))?;
+            drop_prf_results(&object);
+            return as_json(&object);
         }
         let response = field(credential, "response");
         let required = |name: &str| {
@@ -748,7 +998,18 @@ mod wasm {
         // No results, or results that aren't an object: none
         let extensions = match field(credential, "getClientExtensionResults").dyn_into::<Function>()
         {
-            Ok(f) => match as_json(&f.call0(credential).map_err(|e| failure(&e))?)? {
+            Ok(f) => match as_json(&{
+                let results = f.call0(credential).map_err(|e| failure(&e))?;
+                let prf = field(&results, "prf");
+                if prf.is_object() {
+                    // Its `ArrayBuffer` would stringify to `{}`: nothing to keep
+                    let _ = Reflect::delete_property::<Object>(
+                        prf.unchecked_ref(),
+                        &JsValue::from_str("results"),
+                    );
+                }
+                results
+            })? {
                 serde_json::Value::Object(results) => results,
                 _ => serde_json::Map::new(),
             },
@@ -989,6 +1250,117 @@ mod tests {
         assert_eq!(attention().last_input, None);
         assert!(checks_done().is_err());
         assert!(set_checks_done(1).is_err());
+    }
+
+    /// PRF's salts are decoded for the hand-built path: `eval` and each
+    /// credential's, its key kept as text; a malformed one or a second
+    /// salt is refused, never passed on as text
+    #[test]
+    fn prf_salts_are_decoded() {
+        let options = json(
+            r#"{"challenge": "AAAA", "extensions": {"prf": {
+                "eval": {"first": "AQID"},
+                "evalByCredential": {"-_8": {"first": "BAUG"}}}}}"#,
+        );
+        assert_eq!(
+            PrfSalts::of(&options).unwrap(),
+            PrfSalts {
+                eval: Some(vec![1, 2, 3]),
+                by_credential: vec![("-_8".into(), vec![4, 5, 6])],
+            }
+        );
+        assert_eq!(
+            PrfSalts::of(&json(r#"{"challenge": "AAAA"}"#)).unwrap(),
+            PrfSalts::default()
+        );
+        for bad in [
+            r#"{"extensions": {"prf": {"eval": {"first": "a+b"}}}}"#,
+            r#"{"extensions": {"prf": {"eval": {"first": "AQID", "second": "AQID"}}}}"#,
+            r#"{"extensions": {"prf": {"evalByCredential": {"a/b": {"first": "AQID"}}}}}"#,
+            r#"{"extensions": {"prf": {"evalByCredential": [1]}}}"#,
+        ] {
+            assert!(
+                matches!(PrfSalts::of(&json(bad)), Err(TapFailed::Failed(_))),
+                "{bad}"
+            );
+        }
+    }
+
+    /// The PRF result goes into the answer as base64url, over whatever a
+    /// `toJSON()` put there (a stringified `ArrayBuffer`'s `{}`); with none,
+    /// no `results` is left to be read as one
+    #[test]
+    fn the_prf_result_is_put_in_the_answer() {
+        let mut answer = json(
+            r#"{"id": "a2V5", "clientExtensionResults": {"prf": {"results": {"first": {}}}}}"#,
+        );
+        with_prf(&mut answer, Some(vec![1, 2, 3]), Some(true), true);
+        assert_eq!(
+            answer["clientExtensionResults"],
+            json(r#"{"prf": {"enabled": true, "results": {"first": "AQID"}}}"#)
+        );
+        let mut bare = json(r#"{"id": "a2V5"}"#);
+        with_prf(&mut bare, None, None, true);
+        assert_eq!(
+            bare,
+            json(r#"{"id": "a2V5", "clientExtensionResults": {}}"#)
+        );
+        let mut stale = json(r#"{"clientExtensionResults": {"prf": {"results": {"first": {}}}}}"#);
+        with_prf(&mut stale, None, Some(false), true);
+        assert_eq!(
+            stale["clientExtensionResults"],
+            json(r#"{"prf": {"enabled": false}}"#)
+        );
+    }
+
+    /// A Chrome-style `toJSON()` answer carries the result as base64 text:
+    /// it never survives into the answer, which holds only what was read
+    /// as bytes; and a tap that didn't ask for PRF is left with none
+    #[test]
+    fn a_tojson_prf_text_never_survives() {
+        let chrome = r#"{"id": "a2V5", "clientExtensionResults":
+            {"prf": {"enabled": true, "results": {"first": "c2VjcmV0LXByZi1vdXRwdXQ"}}}}"#;
+        let mut answer = json(chrome);
+        with_prf(&mut answer, Some(vec![7; 32]), Some(true), true);
+        let sent = answer.to_string();
+        assert!(!sent.contains("c2VjcmV0LXByZi1vdXRwdXQ"), "{sent}");
+        assert_eq!(
+            answer["clientExtensionResults"]["prf"]["results"]["first"],
+            to_b64url(&[7; 32])
+        );
+        let mut unasked = json(chrome);
+        with_prf(&mut unasked, Some(vec![7; 32]), Some(true), false);
+        assert_eq!(unasked["clientExtensionResults"], json("{}"));
+        // Bytes read but no result given: the old text goes all the same
+        let mut none = json(chrome);
+        with_prf(&mut none, None, Some(true), true);
+        assert!(!none.to_string().contains("c2VjcmV0"), "{none}");
+    }
+
+    /// A browser that returns the same extension-results object each time:
+    /// the result is read before the answer's JSON deletes it, so it
+    /// survives into the answer
+    #[test]
+    fn the_prf_result_is_read_before_it_is_deleted() {
+        use std::cell::RefCell;
+        // The one object: its `results` present until the JSON is made
+        let object = RefCell::new(Some(vec![9u8; 32]));
+        let answer = answer_with_prf(
+            || (object.borrow().clone(), Some(true)),
+            || {
+                object.borrow_mut().take();
+                Ok(json(
+                    r#"{"id": "a2V5", "clientExtensionResults": {"prf": {"enabled": true}}}"#,
+                ))
+            },
+            true,
+        )
+        .unwrap();
+        assert_eq!(
+            answer["clientExtensionResults"]["prf"]["results"]["first"],
+            to_b64url(&[9; 32])
+        );
+        assert!(object.borrow().is_none(), "deleted after the read");
     }
 
     /// Wrapped or not, the `publicKey` part is what the prompt takes

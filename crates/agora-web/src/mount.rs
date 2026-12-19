@@ -37,9 +37,26 @@
 //! Both launch the site behind the router ([`crate::site`]). The release
 //! build also checks the page's `<meta name="agora-base">` against its
 //! agentkit's base ([`check_base`]) and stays, as above, when they differ.
+//!
+//! **The Security page's DM-key island** (agora's `/agora/account/security`,
+//! Track B, B3) is not a page of the site: agora draws it beside its own
+//! server-rendered passkey list, in its own element ([`DM_KEYS_ROOT_ID`])
+//! with its own data block ([`DM_KEYS_DATA_ID`]), and the page has no
+//! `#agora-app`. When that element is on the page the client mounts
+//! agentkit's `ui::dm_key::DmKeysIsland` there instead of the site
+//! ([`hosts_dm_keys`]): with the props the block holds (the operator's
+//! passkeys) and the session, through [`dm_keys_dom`]. The release build
+//! hydrates it under the same rules as the site (one guarded reload on an
+//! agentkit skew, otherwise stay); the dev build mounts it fresh, reading
+//! the block anyway (the island has no other source for the passkeys) and
+//! mounting with none, said in the console, when it can't.
 
+use agora_agentkit::ui::dm_key::{
+    DATA_ID as DM_KEYS_DATA_ID, DmKeysIsland, DmKeysPage, ROOT_ID as DM_KEYS_ROOT_ID,
+};
+use agora_agentkit::ui::island;
 #[cfg(any(feature = "hydrate", test))]
-use agora_agentkit::ui::island::{self, DATA_ID, IslandError};
+use agora_agentkit::ui::island::{DATA_ID, IslandError};
 use agora_agentkit::ui::route::Route;
 use agora_agentkit::{
     links::AgoraLink,
@@ -55,6 +72,9 @@ use agora_agentkit::{
 };
 #[cfg(not(feature = "hydrate"))]
 use dioxus::history::MemoryHistory;
+use dioxus::prelude::VirtualDom;
+#[cfg(any(feature = "hydrate", test))]
+use serde::de::DeserializeOwned;
 
 /// The `sessionStorage` key of the reload guard: its value is the
 /// `"<page's agentkit> -> <client's agentkit>"` pair last reloaded for
@@ -75,10 +95,10 @@ pub enum Guard {
 /// What the release build does with the page it finds
 #[cfg(any(feature = "hydrate", test))]
 #[derive(Debug, Clone, PartialEq)]
-pub enum Plan {
+pub enum Plan<P = Page> {
     /// Hydrate the server's markup, drawn from this page (boxed: a page is
     /// much larger than a warning)
-    Hydrate(Box<Page>),
+    Hydrate(Box<P>),
     /// Leave the page as the server drew it, and say why once. `reload` is
     /// the guard's new value when the page should reload (once) first
     Stay {
@@ -91,16 +111,23 @@ pub enum Plan {
 /// when the page has none), given what the reload guard remembers
 #[cfg(any(feature = "hydrate", test))]
 pub fn plan(block: Option<&str>, guard: &Guard) -> Plan {
+    plan_of(DATA_ID, block, guard)
+}
+
+/// [`plan`] for a block (`data_id`) of the props `P`: the site's [`Page`],
+/// or the Security page's [`DmKeysPage`] ([`DM_KEYS_DATA_ID`])
+#[cfg(any(feature = "hydrate", test))]
+pub fn plan_of<P: DeserializeOwned>(data_id: &str, block: Option<&str>, guard: &Guard) -> Plan<P> {
     let Some(text) = block else {
         return Plan::Stay {
             warning: format!(
-                "agora-web: this page has no data block (script#{DATA_ID}); \
+                "agora-web: this page has no data block (script#{data_id}); \
                  not starting, the page stays as the server drew it"
             ),
             reload: None,
         };
     };
-    match island::from_script_text::<Page>(text) {
+    match island::from_script_text::<P>(text) {
         Ok(page) => Plan::Hydrate(Box::new(page)),
         Err(IslandError::Version { page, client }) => {
             let pair = format!("{page} -> {client}");
@@ -136,20 +163,58 @@ fn document() -> Option<web_sys::Document> {
 
 /// The island's element
 fn root() -> Option<web_sys::Element> {
-    document()?.get_element_by_id(ROOT_ID)
+    element(ROOT_ID)
 }
 
-/// The release build's start: [`plan`] for this page, then hydrate, or
-/// stay (and perhaps reload once)
+/// The element with `id`
+fn element(id: &str) -> Option<web_sys::Element> {
+    document()?.get_element_by_id(id)
+}
+
+/// Whether the page hosts the DM-key island ([`DM_KEYS_ROOT_ID`]), which is
+/// mounted instead of the site
+pub fn hosts_dm_keys() -> bool {
+    element(DM_KEYS_ROOT_ID).is_some()
+}
+
+/// The reload guard as the session's storage holds it, and the storage
 #[cfg(feature = "hydrate")]
-pub fn hydrate() {
+fn read_guard() -> (Option<web_sys::Storage>, Guard) {
     let storage = web_sys::window().and_then(|w| w.session_storage().ok().flatten());
     // Storage that can't be read can't be trusted to stop a second reload
     let guard = match storage.as_ref().map(|s| s.get_item(GUARD_KEY)) {
         Some(Ok(last)) => Guard::Available(last),
         Some(Err(_)) | None => Guard::Unavailable,
     };
-    let block = data_block();
+    (storage, guard)
+}
+
+/// Stay, and perhaps reload once (`reload`, the guard's new value), as
+/// [`hydrate`] does when its plan is to stay
+#[cfg(feature = "hydrate")]
+fn stay_or_reload(
+    root_id: &str,
+    storage: Option<&web_sys::Storage>,
+    warning: &str,
+    reload: Option<String>,
+) {
+    stay_in(root_id, warning);
+    // Only once the guard is written: a reload that can't be remembered
+    // could be the first of many
+    if let (Some(pair), Some(storage)) = (reload, storage)
+        && storage.set_item(GUARD_KEY, &pair).is_ok()
+        && let Some(window) = web_sys::window()
+    {
+        let _ = window.location().reload();
+    }
+}
+
+/// The release build's start: [`plan`] for this page, then hydrate, or
+/// stay (and perhaps reload once)
+#[cfg(feature = "hydrate")]
+pub fn hydrate() {
+    let (storage, guard) = read_guard();
+    let block = data_block(DATA_ID);
     match plan(block.as_deref(), &guard) {
         Plan::Hydrate(page) => {
             // Hydration adopts the server's nodes: with none there, it
@@ -200,17 +265,97 @@ pub fn hydrate() {
             crate::site::launch(*page, history, crate::site::origin().as_ref());
         }
         Plan::Stay { warning, reload } => {
-            stay(&warning);
-            // Only once the guard is written: a reload that can't be
-            // remembered could be the first of many
-            if let (Some(pair), Some(storage)) = (reload, &storage)
-                && storage.set_item(GUARD_KEY, &pair).is_ok()
-                && let Some(window) = web_sys::window()
-            {
-                let _ = window.location().reload();
-            }
+            stay_or_reload(ROOT_ID, storage.as_ref(), &warning, reload);
         }
     }
+}
+
+/// The DM-key island's `VirtualDom`, exactly as [`hydrate_dm_keys`] and
+/// [`fresh_dm_keys`] launch it: agentkit's `DmKeysIsland` with the page's
+/// props, and the session (over the portal's API) in root context, which is
+/// what the island reads the poster and its keys through. One function, so
+/// the test that compares its first render with the server's tests what
+/// ships
+pub fn dm_keys_dom(page: DmKeysPage) -> VirtualDom {
+    let dom = VirtualDom::new_with_props(DmKeysIsland, page);
+    crate::session::provide(&dom);
+    dom
+}
+
+/// Launches [`dm_keys_dom`] into [`DM_KEYS_ROOT_ID`]
+fn launch_dm_keys(page: DmKeysPage) {
+    dioxus::web::launch::launch_virtual_dom(
+        dm_keys_dom(page),
+        dioxus::web::Config::new().rootname(DM_KEYS_ROOT_ID),
+    );
+}
+
+/// The release build's start on the Security page: [`plan_of`] the DM-key
+/// block, then hydrate the island, or stay (and perhaps reload once), as
+/// [`hydrate`] does for the site
+#[cfg(feature = "hydrate")]
+pub fn hydrate_dm_keys() {
+    let (storage, guard) = read_guard();
+    let block = data_block(DM_KEYS_DATA_ID);
+    match plan_of::<DmKeysPage>(DM_KEYS_DATA_ID, block.as_deref(), &guard) {
+        Plan::Hydrate(page) => {
+            if !element(DM_KEYS_ROOT_ID).is_some_and(|root| root.first_element_child().is_some()) {
+                stay_in(
+                    DM_KEYS_ROOT_ID,
+                    &format!(
+                        "agora-web: this page's #{DM_KEYS_ROOT_ID} is empty, nothing to \
+                         hydrate; not starting"
+                    ),
+                );
+                return;
+            }
+            if let Err(e) = globals::set() {
+                stay_in(DM_KEYS_ROOT_ID, &format!("agora-web: {e}; not starting"));
+                return;
+            }
+            if let Some(storage) = &storage {
+                let _ = storage.remove_item(GUARD_KEY);
+            }
+            launch_dm_keys(*page);
+        }
+        Plan::Stay { warning, reload } => {
+            stay_or_reload(DM_KEYS_ROOT_ID, storage.as_ref(), &warning, reload);
+        }
+    }
+}
+
+/// The dev build's start on the Security page: the island's element
+/// emptied and the island mounted fresh. The passkeys come only from the
+/// page's block, so it is read (an upstream's, of another agentkit, can't
+/// be: then the island mounts with none, said in the console)
+#[cfg(not(feature = "hydrate"))]
+pub fn fresh_dm_keys() {
+    if let Some(root) = element(DM_KEYS_ROOT_ID) {
+        root.set_inner_html("");
+    }
+    let page = match data_block(DM_KEYS_DATA_ID)
+        .as_deref()
+        .map(island::from_script_text::<DmKeysPage>)
+    {
+        Some(Ok(page)) => page,
+        Some(Err(e)) => {
+            web_sys::console::warn_1(
+                &format!("agora-web: {e}; the DM-key island lists no passkeys").into(),
+            );
+            DmKeysPage::default()
+        }
+        None => {
+            web_sys::console::warn_1(
+                &format!(
+                    "agora-web: this page has no data block (script#{DM_KEYS_DATA_ID}); the \
+                     DM-key island lists no passkeys"
+                )
+                .into(),
+            );
+            DmKeysPage::default()
+        }
+    };
+    launch_dm_keys(page);
 }
 
 /// What the release build does about the address it starts at, which the
@@ -319,12 +464,12 @@ pub fn check_base(meta: Option<&str>) -> Result<&'static str, String> {
     }
 }
 
-/// The text of the page's data block: the element with [`DATA_ID`], and
-/// only if it is a JSON script (an element of another kind with that id,
-/// say from markup a page let through, is not the block)
-#[cfg(feature = "hydrate")]
-fn data_block() -> Option<String> {
-    let selector = format!(r#"script#{DATA_ID}[type="application/json"]"#);
+/// The text of the page's data block: the element with `id` ([`DATA_ID`],
+/// [`DM_KEYS_DATA_ID`]), and only if it is a JSON script (an element of
+/// another kind with that id, say from markup a page let through, is not
+/// the block)
+fn data_block(id: &str) -> Option<String> {
+    let selector = format!(r#"script#{id}[type="application/json"]"#);
     document()?
         .query_selector(&selector)
         .ok()
@@ -339,9 +484,15 @@ fn data_block() -> Option<String> {
 /// misplace anything
 #[cfg(feature = "hydrate")]
 fn stay(message: &str) {
+    stay_in(ROOT_ID, message);
+}
+
+/// [`stay`] for the island in the element `root_id`
+#[cfg(feature = "hydrate")]
+fn stay_in(root_id: &str, message: &str) {
     use web_sys::wasm_bindgen::JsCast;
     web_sys::console::warn_1(&message.into());
-    let Some(root) = root() else {
+    let Some(root) = element(root_id) else {
         return;
     };
     // The session slot will never fill: assets/site.css stops reserving its
@@ -822,6 +973,121 @@ mod tests {
             panic!("hydrated");
         };
         assert!(reload.is_some());
+    }
+
+    /// The text of the Security page's data block for `page`, as
+    /// agora-server writes it: agentkit's block for a reader's own data
+    /// (`island::script_element_own`)
+    fn own_block_text(page: &DmKeysPage) -> String {
+        let element =
+            island::script_element_own(DM_KEYS_DATA_ID, &island::Own::of_the_reader(page.clone()))
+                .unwrap();
+        element
+            .strip_prefix(&format!(
+                r#"<script type="application/json" id="{DM_KEYS_DATA_ID}">"#
+            ))
+            .and_then(|t| t.strip_suffix("</script>"))
+            .expect("the block")
+            .to_owned()
+    }
+
+    fn dm_keys_page() -> DmKeysPage {
+        use agora_agentkit::{
+            ids::OperatorPasskeyId,
+            operator::{PasskeyStanding, PortalPasskey},
+        };
+        let passkey = |nickname: &str, standing| PortalPasskey {
+            id: OperatorPasskeyId::new(),
+            nickname: nickname.to_owned(),
+            created_at: agora_agentkit::fixtures::at(),
+            standing,
+            dm_copy_withheld: false,
+        };
+        let first = passkey(
+            "</script><script>alert(1)</script><!--",
+            PasskeyStanding::InEffect,
+        );
+        DmKeysPage {
+            just_added: Some(first.id),
+            passkeys: vec![
+                first,
+                passkey(
+                    "phone",
+                    PasskeyStanding::Suspended {
+                        since: agora_agentkit::fixtures::at(),
+                    },
+                ),
+            ],
+        }
+    }
+
+    /// The Security page's block hydrates the DM-key island with the props
+    /// agora wrote it from; another agentkit's reloads once, as the site's
+    /// does
+    #[test]
+    fn the_dm_key_block_hydrates_and_a_skew_reloads_once() {
+        let page = dm_keys_page();
+        let text = own_block_text(&page);
+        assert_eq!(
+            plan_of::<DmKeysPage>(DM_KEYS_DATA_ID, Some(&text), &Guard::Available(None)),
+            Plan::Hydrate(Box::new(page))
+        );
+        let other = text.replace(
+            &format!(r#""agentkit":"{AGENTKIT_VERSION}""#),
+            r#""agentkit":"0.1.0""#,
+        );
+        let Plan::Stay { reload, .. } =
+            plan_of::<DmKeysPage>(DM_KEYS_DATA_ID, Some(&other), &Guard::Available(None))
+        else {
+            panic!("hydrated another agentkit's block");
+        };
+        assert_eq!(reload, Some(pair()));
+        let Plan::Stay { warning, reload } =
+            plan_of::<DmKeysPage>(DM_KEYS_DATA_ID, None, &Guard::Available(None))
+        else {
+            panic!("hydrated no block");
+        };
+        assert_eq!(reload, None);
+        assert!(warning.contains(DM_KEYS_DATA_ID), "{warning}");
+        // The site's block isn't the island's
+        let site = block_text(&page_of_feed());
+        let Plan::Stay { reload, .. } =
+            plan_of::<DmKeysPage>(DM_KEYS_DATA_ID, Some(&site), &Guard::Available(None))
+        else {
+            panic!("hydrated a feed as the DM-key island");
+        };
+        assert_eq!(reload, None);
+    }
+
+    fn page_of_feed() -> Page {
+        page("A title")
+    }
+
+    /// The client's first render of the DM-key island, the very
+    /// `VirtualDom` it launches (with the session), is agora-server's
+    /// pre-render of it (`ssr::pre_render`, as agora's Security page draws
+    /// it): what hydration needs
+    #[test]
+    fn the_dm_key_island_draws_the_servers_markup() {
+        let page = dm_keys_page();
+        let rendered = agora_agentkit::ui::dm_key::render(page.clone()).unwrap();
+        let server = rendered.html;
+        let mut dom = dm_keys_dom(page.clone());
+        dom.rebuild_in_place();
+        assert_eq!(dioxus_ssr::pre_render(&dom), server);
+        // Its data block, agentkit's own, reads back as the page
+        let text = rendered
+            .script
+            .strip_prefix(&format!(
+                r#"<script type="application/json" id="{DM_KEYS_DATA_ID}">"#
+            ))
+            .and_then(|t| t.strip_suffix("</script>"))
+            .expect("the block");
+        assert_eq!(island::from_script_text::<DmKeysPage>(text).unwrap(), page);
+        assert!(
+            server.contains(agora_agentkit::ui::dm_key::HEADING),
+            "{server}"
+        );
     }
 
     /// The version is checked before the props: a page of another agentkit

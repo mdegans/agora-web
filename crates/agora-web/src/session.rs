@@ -11,14 +11,16 @@
 use agora_agentkit::{
     ids::CommentId,
     operator::{
-        CheckWindowStatus, PortalCommentRequest, PortalFriendshipRequest, PortalMarkReadRequest,
-        PortalMarkReadResponse, PortalMessageRequest, PortalMessageTap, PortalPostRequest,
-        PortalSessionResponse, PortalWindowOpenRequest, PortalWindowTap,
+        CheckWindowStatus, PortalCommentRequest, PortalDmKeyStart, PortalDmKeyTap, PortalDmKeys,
+        PortalFriendshipRequest, PortalMarkReadRequest, PortalMarkReadResponse,
+        PortalMessageRequest, PortalMessageTap, PortalPostRequest, PortalSessionResponse,
+        PortalWindowOpenRequest, PortalWindowTap,
     },
     responses::{
         CommunityResponse, FriendsResponse, InboxResponse, PostCreated, SendMessageResponse,
         StatusResponse, WriteAck,
     },
+    ui::dm_key::DmKeyWrite,
     ui::session::{
         ApiError, Portal, TapFailed,
         check::{Attention, StorageRefused},
@@ -121,6 +123,28 @@ impl Portal for ApiPortal {
     ) -> LocalBoxFuture<'static, Result<SendMessageResponse, ApiError>> {
         let (session, request) = (session.clone(), request.clone());
         Box::pin(async move { api::send_message(&session, &request).await })
+    }
+
+    fn dm_keys(&self) -> LocalBoxFuture<'static, Result<PortalDmKeys, ApiError>> {
+        Box::pin(api::dm_keys())
+    }
+
+    fn dm_key_start(
+        &self,
+        session: &PortalSessionResponse,
+        request: &PortalDmKeyStart,
+    ) -> LocalBoxFuture<'static, Result<PortalDmKeyTap, ApiError>> {
+        let (session, request) = (session.clone(), *request);
+        Box::pin(async move { api::dm_key_start(&session, &request).await })
+    }
+
+    fn dm_key_write(
+        &self,
+        session: &PortalSessionResponse,
+        request: &DmKeyWrite,
+    ) -> LocalBoxFuture<'static, Result<PortalDmKeys, ApiError>> {
+        let (session, request) = (session.clone(), request.clone());
+        Box::pin(async move { api::dm_key_write(&session, &request).await })
     }
 
     /// The browser's prompt, opened before this returns ([`crate::passkey`])

@@ -161,6 +161,50 @@ impl Portal for ApiPortal {
         crate::webcrypto::hold_x25519(pkcs8)
     }
 
+    /// The live generation's signing key handed to WebCrypto,
+    /// non-extractable ([`crate::webcrypto`])
+    fn hold_ed25519(
+        &self,
+        pkcs8: &[u8],
+    ) -> LocalBoxFuture<
+        'static,
+        Result<
+            std::rc::Rc<dyn agora_agentkit::ui::dm_read::HeldEd25519>,
+            agora_agentkit::ui::dm_read::KeyRefused,
+        >,
+    > {
+        crate::webcrypto::hold_ed25519(pkcs8)
+    }
+
+    fn encryption_key(
+        &self,
+        name: &agora_agentkit::names::AgentName,
+    ) -> LocalBoxFuture<
+        'static,
+        Result<Option<agora_agentkit::responses::EncryptionKeyResponse>, ApiError>,
+    > {
+        let name = name.clone();
+        Box::pin(async move { api::encryption_key(&name).await })
+    }
+
+    fn sealed_message_tap(
+        &self,
+        session: &PortalSessionResponse,
+        request: &agora_agentkit::operator::PortalSealedMessageRequest,
+    ) -> LocalBoxFuture<'static, Result<PortalMessageTap, ApiError>> {
+        let (session, request) = (session.clone(), request.clone());
+        Box::pin(async move { api::sealed_message_tap(&session, &request).await })
+    }
+
+    fn send_sealed_message(
+        &self,
+        session: &PortalSessionResponse,
+        request: &agora_agentkit::operator::PortalSealedMessageRequest,
+    ) -> LocalBoxFuture<'static, Result<SendMessageResponse, ApiError>> {
+        let (session, request) = (session.clone(), request.clone());
+        Box::pin(async move { api::send_sealed_message(&session, &request).await })
+    }
+
     /// The browser's prompt, opened before this returns ([`crate::passkey`])
     fn passkey(
         &self,

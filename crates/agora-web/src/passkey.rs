@@ -41,7 +41,8 @@ use agora_agentkit::ui::session::{
 };
 
 /// `futures`' `LocalBoxFuture`, without the crate
-type LocalBoxFuture<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + 'a>>;
+pub(crate) type LocalBoxFuture<'a, T> =
+    std::pin::Pin<Box<dyn std::future::Future<Output = T> + 'a>>;
 
 /// The `publicKey` part of the server's options: the options themselves,
 /// or their `publicKey` when they come wrapped (`{"publicKey": …}`)
@@ -847,7 +848,9 @@ pub(crate) mod wasm {
         })
     }
 
-    fn field(target: &JsValue, name: &str) -> JsValue {
+    /// `target[name]`, `undefined` when it can't be read (also
+    /// [`crate::webcrypto`]'s)
+    pub(crate) fn field(target: &JsValue, name: &str) -> JsValue {
         Reflect::get(target, &JsValue::from_str(name)).unwrap_or(JsValue::UNDEFINED)
     }
 

@@ -10,9 +10,8 @@
 //! design's decision, 2026-11-23). Through `js_sys::Reflect`, as
 //! [`crate::passkey`] does, so no web-sys feature or crate is added.
 //!
-//! **What is cleared:** the JS copy of the PKCS#8 (filled with zeros once
-//! `importKey` has settled, whatever the outcome, by the future
-//! [`hold_x25519`] returns: agentkit always awaits it), and the JS copy of each
+//! **What is cleared:** the JS copy of the PKCS#8 (filled with zeros right
+//! after the `importKey` call, which has copied it by then), and the JS copy of each
 //! agreement's result (once copied into agentkit's `Zeroizing`). **Out of
 //! reach:** the browser's own copies inside WebCrypto.
 
@@ -20,8 +19,7 @@ use std::rc::Rc;
 
 use agora_agentkit::ui::dm_read::{HeldX25519, KeyRefused};
 
-/// `futures`' `LocalBoxFuture`, without the crate
-type LocalBoxFuture<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + 'a>>;
+use crate::passkey::LocalBoxFuture;
 
 /// `pkcs8` (RFC 8410's form of an X25519 private key) handed to the
 /// browser to hold non-extractable. The bytes are copied before this
@@ -54,11 +52,7 @@ mod wasm {
     };
 
     use super::LocalBoxFuture;
-    use crate::passkey::wasm::{Settled, described};
-
-    fn field(target: &JsValue, name: &str) -> JsValue {
-        Reflect::get(target, &JsValue::from_str(name)).unwrap_or(JsValue::UNDEFINED)
-    }
+    use crate::passkey::wasm::{Settled, described, field};
 
     /// `crypto.subtle`, or why there is none
     fn subtle() -> Result<JsValue, KeyRefused> {
@@ -111,7 +105,9 @@ mod wasm {
 
     /// See [`super::hold_x25519`]
     pub fn hold(pkcs8: &[u8]) -> LocalBoxFuture<'static, Result<Rc<dyn HeldX25519>, KeyRefused>> {
-        // The JS copy, made now; cleared once the import has settled
+        // The JS copy, made now. `importKey` copies its bytes before it
+        // returns its promise (WebCrypto: "get a copy of the bytes held by
+        // keyData"), so the copy is cleared right after the call
         let buffer = Uint8Array::new_with_length(pkcs8.len() as u32);
         buffer.copy_from(pkcs8);
         let started = subtle().and_then(|subtle| {
@@ -123,8 +119,10 @@ mod wasm {
                 &JsValue::FALSE,
                 &Array::of1(&JsValue::from_str("deriveBits")),
             );
-            Ok((subtle.clone(), call(&subtle, "importKey", &args)?))
+            Ok((subtle.clone(), call(&subtle, "importKey", &args)))
         });
+        buffer.fill(0, 0, buffer.length());
+        let started = started.and_then(|(subtle, promise)| Ok((subtle, promise?)));
         Box::pin(async move {
             let outcome = match started {
                 Ok((subtle, promise)) => Settled::new(promise)
@@ -133,7 +131,6 @@ mod wasm {
                     .map_err(|e| refused(&e)),
                 Err(e) => Err(e),
             };
-            buffer.fill(0, 0, buffer.length());
             let (subtle, key) = outcome?;
             // Imported as asked: a key the page could read back, or
             // anything but a private X25519 key, is refused

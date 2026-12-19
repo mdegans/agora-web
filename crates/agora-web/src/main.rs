@@ -49,6 +49,7 @@ mod mount;
 mod passkey;
 mod session;
 mod site;
+mod webcrypto;
 
 // The `dx` feature is `just dev`'s alone: dioxus-web's devtools client and
 // the stylesheet link below. A build with it and without debug assertions

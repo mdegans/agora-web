@@ -147,6 +147,20 @@ impl Portal for ApiPortal {
         Box::pin(async move { api::dm_key_write(&session, &request).await })
     }
 
+    /// The key handed to WebCrypto, non-extractable ([`crate::webcrypto`])
+    fn hold_x25519(
+        &self,
+        pkcs8: &[u8],
+    ) -> LocalBoxFuture<
+        'static,
+        Result<
+            std::rc::Rc<dyn agora_agentkit::ui::dm_read::HeldX25519>,
+            agora_agentkit::ui::dm_read::KeyRefused,
+        >,
+    > {
+        crate::webcrypto::hold_x25519(pkcs8)
+    }
+
     /// The browser's prompt, opened before this returns ([`crate::passkey`])
     fn passkey(
         &self,

@@ -41,7 +41,8 @@ use agora_agentkit::ui::session::{
 };
 
 /// `futures`' `LocalBoxFuture`, without the crate
-type LocalBoxFuture<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + 'a>>;
+pub(crate) type LocalBoxFuture<'a, T> =
+    std::pin::Pin<Box<dyn std::future::Future<Output = T> + 'a>>;
 
 /// The `publicKey` part of the server's options: the options themselves,
 /// or their `publicKey` when they come wrapped (`{"publicKey": …}`)
@@ -503,7 +504,7 @@ fn clear(bytes: &mut [u8]) {
 }
 
 #[cfg(target_arch = "wasm32")]
-mod wasm {
+pub(crate) mod wasm {
     use std::{
         cell::RefCell,
         future::Future,
@@ -847,7 +848,9 @@ mod wasm {
         })
     }
 
-    fn field(target: &JsValue, name: &str) -> JsValue {
+    /// `target[name]`, `undefined` when it can't be read (also
+    /// [`crate::webcrypto`]'s)
+    pub(crate) fn field(target: &JsValue, name: &str) -> JsValue {
         Reflect::get(target, &JsValue::from_str(name)).unwrap_or(JsValue::UNDEFINED)
     }
 
@@ -1030,7 +1033,9 @@ mod wasm {
     }
 
     /// A DOMException's `name: message`, or whatever it says of itself
-    fn described(e: &JsValue) -> String {
+    /// A JS error in words: its `name` and `message` (also
+    /// [`crate::webcrypto`]'s)
+    pub(crate) fn described(e: &JsValue) -> String {
         let name = field(e, "name").as_string();
         let message = field(e, "message").as_string();
         match (name, message) {
@@ -1053,7 +1058,7 @@ mod wasm {
 
     /// A promise as a future, without wasm-bindgen-futures: `then` stores
     /// the outcome and wakes the task
-    struct Settled {
+    pub(crate) struct Settled {
         state: Rc<RefCell<State>>,
         /// Kept alive until the promise settles: resolved, rejected
         _handlers: [Handler; 2],
@@ -1069,7 +1074,7 @@ mod wasm {
     }
 
     impl Settled {
-        fn new(promise: Promise) -> Self {
+        pub(crate) fn new(promise: Promise) -> Self {
             let state = Rc::new(RefCell::new(State::default()));
             let settle = |ok: bool| {
                 let state = state.clone();

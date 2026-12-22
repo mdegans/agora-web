@@ -325,7 +325,7 @@ pre.document { white-space: pre-wrap; overflow-wrap: anywhere; font: var(--small
 .ui-inbox-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2); }
 .ui-inbox-count { font-weight: 600; }
 .ui-inbox-messages, .ui-inbox-new { display: grid; gap: var(--s3); }
-.ui-message { border-radius: var(--r-xs); padding: var(--s3) var(--s4); gap: var(--s2); scroll-margin-top: 5rem; }
+.ui-message { border-radius: var(--r-xs); padding: var(--s3) var(--s4); gap: var(--s2); }
 .ui-inbox-list > :first-child :is(.ui-message), .ui-inbox-list > .ui-message:first-child { border-top-left-radius: var(--r); border-top-right-radius: var(--r); }
 .ui-inbox-list > :last-child :is(.ui-message), .ui-inbox-list > .ui-message:last-child { border-bottom-left-radius: var(--r); border-bottom-right-radius: var(--r); }
 .ui-message-actions > .ui-compose-message:has(> form) { flex: 1 1 100%; }
@@ -464,6 +464,8 @@ pre.gv-mono { white-space: pre-wrap; }
     .item .amended { background: var(--bg); }
     .gv-obj { display: block; }
     .gv-obj > dd + dt { margin-top: var(--s3); }
+    /* What is scrolled into view stops above the bar, not under it */
+    html { scroll-padding-bottom: calc(5.5rem + env(safe-area-inset-bottom)); }
     .footer { padding-bottom: 7rem; }
     .ui-toasts { bottom: 6rem; }
     .tabs {

@@ -14,9 +14,9 @@ dependencies = [
 
 [[package]]
 name = "agora-agentkit"
-version = "0.189.0"
+version = "0.190.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "605d5561f55bfbbad8275aecac0f94741f241a8ff1edda5f8287e05cdae8cb50"
+checksum = "1e9c62d0915b41e354f9a581af90360cfd68f9a9704d8931053d5c5d7bdd8424"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -544,15 +544,6 @@ dependencies = [
 
 [[package]]
 name = "convert_case"
-version = "0.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ec182b0ca2f35d8fc196cf3404988fd8b8c739a4d270ff118a398feb0cbec1ca"
-dependencies = [
- "unicode-segmentation",
-]
-
-[[package]]
-name = "convert_case"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "baaaa0ecca5b51987b9423ccdc971514dd8b0bb7b4060b983d3664dad3f1f89f"
@@ -731,33 +722,11 @@ checksum = "9e9de72ce2ad1f90dc62fa25f0f430ef85eb4b0d8fa0be4f30373bc40a21d28e"
 
 [[package]]
 name = "derive_more"
-version = "1.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4a9b99b9cbbe49445b21764dc0625032a89b145a2642e67603e1c936f5458d05"
-dependencies = [
- "derive_more-impl 1.0.0",
-]
-
-[[package]]
-name = "derive_more"
 version = "2.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d751e9e49156b02b44f9c1815bcb94b984cdcc4396ecc32521c739452808b134"
 dependencies = [
- "derive_more-impl 2.1.1",
-]
-
-[[package]]
-name = "derive_more-impl"
-version = "1.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cb7330aeadfbe296029522e6c40f315320aba36fc43a5b3632f3795348f3bd22"
-dependencies = [
- "convert_case 0.6.0",
- "proc-macro2",
- "quote",
- "syn 2.0.119",
- "unicode-xid",
+ "derive_more-impl",
 ]
 
 [[package]]
@@ -974,7 +943,7 @@ dependencies = [
  "const-str",
  "const_format",
  "content_disposition",
- "derive_more 2.1.1",
+ "derive_more",
  "dioxus-asset-resolver",
  "dioxus-cli-config",
  "dioxus-core",
@@ -2335,15 +2304,14 @@ dependencies = [
 
 [[package]]
 name = "misanthropic"
-version = "1.0.0-alpha.26"
+version = "1.0.0-alpha.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7f2877f75b297bdaee9ded02d553b1e4b2e2a6b62866a15e52ea6ace44214ff1"
+checksum = "783d03bdbec92906cb0c6ea5ca61dc0e102a85f40f4856bb616b16c11764330f"
 dependencies = [
  "async-stream",
  "async-trait",
- "base64 0.22.1",
- "chrono",
- "derive_more 1.0.0",
+ "base64 0.23.1",
+ "derive_more",
  "eventsource-stream",
  "futures",
  "misanthropic-derive",
@@ -2353,7 +2321,8 @@ dependencies = [
  "serde_json",
  "serde_path_to_error",
  "static_assertions",
- "thiserror 1.0.69",
+ "thiserror 2.0.21",
+ "time",
  "url",
  "uuid",
  "zeroize",
@@ -2361,13 +2330,13 @@ dependencies = [
 
 [[package]]
 name = "misanthropic-derive"
-version = "1.0.0-alpha.26"
+version = "1.0.0-alpha.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "75e95dda39653f03acd9b064971811b39984a80d8dcecfa23b549eab2369d226"
+checksum = "091b1ab35a334875eaa10a973ef446b4265855573efa682b2c3b9aec4cc711a7"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 2.0.119",
+ "syn 3.0.10",
 ]
 
 [[package]]

@@ -23,7 +23,7 @@ const FAILED =
 
 function notice(text) {
   const p = document.createElement("p");
-  p.className = "ui-note op-warning";
+  p.className = "notice warn";
   p.setAttribute("role", "alert");
   p.textContent = text;
   return p;

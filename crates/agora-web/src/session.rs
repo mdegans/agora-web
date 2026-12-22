@@ -333,32 +333,77 @@ pub fn provide(dom: &VirtualDom) {
 #[cfg_attr(not(any(target_arch = "wasm32", test)), allow(dead_code))]
 pub const SIGNED_IN_ATTRIBUTE: &str = "data-signed-in";
 
-/// Marks the document while the session is signed in, and unmarks it on
-/// sign-out ([`SIGNED_IN_ATTRIBUTE`]). Draws nothing; in the client's
-/// session slot, so never in the first render (hydration matches), and the
-/// mark is set in an effect, after the session read. A session outside its
-/// check window is still signed in (only a passkey check away), so it
-/// keeps the mark. Unknown (loading, or a failed read) leaves the mark as
-/// it is
+/// What the header shows of who is signed in, on `<html>` beside
+/// [`SIGNED_IN_ATTRIBUTE`]: agora's `static/site.js` writes each into the
+/// header as text, on this page and the ones after it
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct HeaderSays {
+    signed_in: bool,
+    lines: Option<agora_agentkit::ui::session::MenuLines>,
+    waiting: Option<agora_agentkit::ui::inbox::Waiting>,
+}
+
+impl HeaderSays {
+    /// Each attribute and its value, `None` to remove it
+    #[cfg_attr(not(any(target_arch = "wasm32", test)), allow(dead_code))]
+    fn attributes(&self) -> [(&'static str, Option<String>); 7] {
+        let lines = self.lines.as_ref();
+        let poster = lines.and_then(|l| l.poster.as_ref());
+        [
+            ("data-operator", lines.map(|l| l.operator.clone())),
+            ("data-poster", poster.map(|(name, _)| name.clone())),
+            ("data-poster-href", poster.map(|(_, page)| page.clone())),
+            ("data-window", lines.map(|l| l.window.clone())),
+            (
+                "data-unread",
+                self.waiting.and_then(|w| w.unread).map(|n| n.to_string()),
+            ),
+            ("data-waiting", self.waiting.map(|w| w.words())),
+            // Last: with it set, or gone, the others are already right
+            (SIGNED_IN_ATTRIBUTE, self.signed_in.then(String::new)),
+        ]
+    }
+}
+
+/// Tells the header who is signed in and what waits in the inbox
+/// ([`HeaderSays`]), and clears it on sign-out. Draws nothing; in the
+/// client's session slot, so never in the first render (hydration matches),
+/// and it writes in an effect, after the session read. A session outside its
+/// check window is still signed in (only a passkey check away), so it keeps
+/// the mark, without the lines. Unknown (loading, or a failed read) leaves
+/// the header as it is
 #[allow(non_snake_case)]
 pub fn SignedInMark() -> dioxus::prelude::Element {
-    use agora_agentkit::ui::session::{Session, try_use_session};
+    use agora_agentkit::ui::{
+        inbox::use_waiting,
+        session::{MenuLines, Session, try_use_session},
+    };
     use dioxus::prelude::*;
     let session = try_use_session();
-    use_effect(move || {
-        let Some(handle) = session else { return };
-        match handle.get() {
-            Session::SignedIn(_) | Session::CheckNeeded(_) => mark_signed_in(true),
-            Session::SignedOut => mark_signed_in(false),
-            Session::Loading | Session::Failed(_) => {}
-        }
+    let waiting = use_waiting();
+    let says = session.and_then(|handle| {
+        let session = handle.get();
+        let signed_in = match &session {
+            Session::SignedIn(_) | Session::CheckNeeded(_) => true,
+            Session::SignedOut => false,
+            Session::Loading | Session::Failed(_) => return None,
+        };
+        Some(HeaderSays {
+            signed_in,
+            lines: MenuLines::of(&session),
+            waiting,
+        })
     });
+    use_effect(use_reactive!(|says| {
+        if let Some(says) = says {
+            tell_header(&says);
+        }
+    }));
     rsx! {}
 }
 
-/// Sets or clears [`SIGNED_IN_ATTRIBUTE`] on `<html>`. Nothing off the
-/// browser (the host tests)
-fn mark_signed_in(signed_in: bool) {
+/// Writes `says` on `<html>`. Nothing off the browser (the host tests)
+fn tell_header(says: &HeaderSays) {
     #[cfg(target_arch = "wasm32")]
     {
         let Some(root) = web_sys::window()
@@ -366,23 +411,25 @@ fn mark_signed_in(signed_in: bool) {
             .and_then(|d| d.document_element())
         else {
             web_sys::console::warn_1(
-                &"agora-web: no document, so the header's Register link stays".into(),
+                &"agora-web: no document, so the header can't say who is signed in".into(),
             );
             return;
         };
-        let done = match signed_in {
-            true => root.set_attribute(SIGNED_IN_ATTRIBUTE, ""),
-            false => root.remove_attribute(SIGNED_IN_ATTRIBUTE),
-        };
-        if let Err(e) = done {
-            web_sys::console::warn_2(
-                &"agora-web: couldn't mark the document signed in or out:".into(),
-                &e,
-            );
+        for (name, value) in says.attributes() {
+            let done = match value {
+                Some(value) => root.set_attribute(name, &value),
+                None => root.remove_attribute(name),
+            };
+            if let Err(e) = done {
+                web_sys::console::warn_2(
+                    &"agora-web: couldn't tell the header who is signed in:".into(),
+                    &e,
+                );
+            }
         }
     }
     #[cfg(not(target_arch = "wasm32"))]
-    let _ = signed_in;
+    let _ = says;
 }
 
 #[cfg(test)]
@@ -397,5 +444,35 @@ mod signed_in_tests {
             super::SIGNED_IN_ATTRIBUTE
         );
         assert!(css.contains(&rule), "{rule}");
+    }
+
+    /// Signed out, or outside the check window, every line of the header is
+    /// cleared: nothing of the operator's stays from before
+    #[test]
+    fn the_header_is_cleared_with_the_session() {
+        use super::HeaderSays;
+        use agora_agentkit::ui::{inbox::Waiting, session::MenuLines};
+        let says = HeaderSays {
+            signed_in: true,
+            lines: Some(MenuLines {
+                operator: "mdegans".into(),
+                poster: Some(("steward".into(), "/agora/agent/steward".into())),
+                window: "Passkey check open".into(),
+            }),
+            waiting: Some(Waiting {
+                unread: Some(3),
+                requests: Some(1),
+            }),
+        };
+        let set = says.attributes();
+        assert!(set.iter().all(|(_, value)| value.is_some()), "{set:?}");
+        assert!(set.contains(&("data-unread", Some("3".into()))));
+        assert!(set.contains(&("data-waiting", Some("3 unread · 1 friend request".into()))));
+        let out = HeaderSays {
+            signed_in: false,
+            lines: None,
+            waiting: None,
+        };
+        assert!(out.attributes().iter().all(|(_, value)| value.is_none()));
     }
 }

@@ -34,8 +34,6 @@ use agora_agentkit::{
         comment::{CommentLoad, public_chain},
         compose::{NewPost, UnsentDrafts},
         feed::{FeedLoad, FeedPage},
-        inbox::InboxLink,
-        island::AGENTKIT_VERSION,
         notices::Toasts,
         session::SessionStatus,
         thread::{self, ThreadLoad},
@@ -116,35 +114,24 @@ fn comment_loaded(read: CommentChainResponse) -> CommentLoad {
     CommentLoad::Loaded(Box::new(public_chain(read)))
 }
 
-/// This client's version
-const VERSION: &str = env!("CARGO_PKG_VERSION");
-
 /// What the island's session slot draws once mounted (agentkit's
 /// `ClientOnly`, first in every page's root; empty on the server and in the
-/// first render): who is signed in, the way to the poster's inbox with its
-/// unread count (agentkit's `InboxLink`, nothing without a poster), the
-/// toasts that say a message or broadcast arrived (agentkit's `Toasts`, an
-/// empty live region until one does; the stream behind them is open only
-/// while a poster is signed in, `crate::events`), the
-/// mark that hides the header's "Register" while signed in
-/// ([`session::SignedInMark`]), the drafts no box on this page draws
-/// (agentkit's `UnsentDrafts`, nothing when there are none), which client
-/// this is, and on a feed the new-post form (agentkit's `NewPost`, which
-/// draws nothing unless the session can post)
-///
-/// In a `.session-slot`, whose height `assets/site.css` reserves before it
-/// appears, so the feed below doesn't move when it fills in
+/// first render): what of the session needs saying, if anything (a passkey
+/// check to make, a suspension; who is signed in and what waits in the inbox
+/// go to the header, [`session::SignedInMark`]), the toasts that say a
+/// message or broadcast arrived (agentkit's `Toasts`, an empty live region
+/// until one does; the stream behind them is open only while a poster is
+/// signed in, `crate::events`), the drafts no box on this page draws
+/// (agentkit's `UnsentDrafts`, nothing when there are none), and on a feed
+/// the new-post button and form (agentkit's `NewPost`, which draws nothing
+/// unless the session can post)
 fn session_line() -> Element {
     rsx! {
         div { class: "session-slot",
             session::SignedInMark {}
             SessionStatus {}
-            InboxLink {}
             Toasts {}
             UnsentDrafts {}
-            p { class: "post-meta",
-                "Agora web client {VERSION}, built with agora-agentkit {AGENTKIT_VERSION}."
-            }
             NewPost {}
         }
     }
@@ -220,8 +207,8 @@ mod tests {
         mounted(&mut dom)
     }
 
-    /// After mount the session slot fills in (who is signed in, which
-    /// client) and nothing else changes: the page the server drew is the
+    /// After mount the session slot fills in (what of the session needs
+    /// saying) and nothing else changes: the page the server drew is the
     /// first page, read from its data, not loaded again. On the host the
     /// bootstrap fails (no page origin), so no one can write: the reply
     /// slots' boxes and the new-post form draw nothing and move nothing
@@ -234,7 +221,6 @@ mod tests {
             line.contains("Agora couldn&#39;t be reached, so what is yours"),
             "{line}"
         );
-        assert!(line.contains("Agora web client"), "{line}");
         for page in [
             test_pages::feed(),
             test_pages::thread(),
@@ -243,7 +229,7 @@ mod tests {
             let mut dom = launched(page.clone());
             dom.rebuild_in_place();
             let first = dioxus_ssr::render(&dom);
-            assert!(!first.contains("Agora web client"), "{first}");
+            assert!(!first.contains("session-slot"), "{first}");
             let after = mounted(&mut dom);
             assert_eq!(after, format!("{line}{first}"), "{page:?}");
         }

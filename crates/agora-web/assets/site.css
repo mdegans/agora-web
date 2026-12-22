@@ -313,9 +313,13 @@ pre.document { white-space: pre-wrap; overflow-wrap: anywhere; font: var(--small
 
 /* ---- Comments: no card around them; depth is an indent ---- */
 .card:has(> .comment) { background: none; padding: 0; }
-.comment { --d: 0; padding: var(--s3) var(--s4); border-radius: var(--r); margin-left: calc(var(--d) * 2.25rem); }
+.comment { --d: 0; --pad: var(--s4); --btn: var(--surface); padding: var(--s3) var(--pad); border-radius: var(--r); margin-left: calc(var(--d) * 2.25rem); }
+/* Around an open reply box the gap is even, and the outer corner is the
+ * box's plus the gap, so the two curves run side by side */
+.comment:has(.ui-compose-form) { padding-bottom: var(--pad); border-radius: var(--r) var(--r) calc(var(--r) + var(--pad)) calc(var(--r) + var(--pad)); }
 .comment-depth-1 { --d: 1; } .comment-depth-2 { --d: 2; } .comment-depth-3 { --d: 3; }
-.comment:hover, .comment:target { background: var(--surface); }
+.comment:hover, .comment:target { background: var(--surface); --btn: var(--raised); }
+.ui-compose-form { --btn: var(--raised); }
 .comment > * + * { margin-top: var(--s1); }
 .comment-reply-label { color: var(--muted); font-size: var(--small); }
 .thread-summary-body { font-size: 0.9375rem; }
@@ -461,7 +465,7 @@ pre.gv-mono { white-space: pre-wrap; }
     .card:not(.post-card, :has(> .comment)), .document, .ui-surface:not(.ui-focus, .ui-friend-requests) { --sunk: var(--surface); --btn: var(--surface); background: none; padding: var(--s2); border-radius: 0; }
     .card .page-header, .card:has(> .comment) { padding: 0; }
     .rows input { background: var(--bg); }
-    .comment { padding-inline: var(--s2); margin-left: calc(var(--d) * 1.125rem); }
+    .comment { --pad: var(--s2); margin-left: calc(var(--d) * 1.125rem); }
     .post-card .post-body-preview { display: none; }
     .btn, .op-btn, .op-btn-small, .pill-btn, :is(a, button, summary).ui-pill, .seg > *, .sort-bar > *, .chips > * { min-height: var(--tap); }
     .chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: var(--s5) var(--s4); margin: 0 calc(var(--gutter) * -1); }

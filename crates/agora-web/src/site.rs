@@ -136,7 +136,7 @@ async fn feed(input: GetFeedInput) -> FeedPage {
             }
         },
     };
-    let page = FeedPage::new(input.clone(), crate::feed_loaded(input, posts));
+    let page = FeedPage::new(input.clone(), crate::feed_loaded(input, posts)).read_now();
     match community {
         Some(community) => page.with_community(community),
         None => page,

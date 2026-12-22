@@ -387,13 +387,13 @@ fn mark_signed_in(signed_in: bool) {
 
 #[cfg(test)]
 mod signed_in_tests {
-    /// The stylesheet hides "Register" under the very attribute the client
-    /// sets,
+    /// The stylesheet hides "Sign in" and "Register" under the very
+    /// attribute the client sets
     #[test]
-    fn the_stylesheet_hides_register_under_the_mark() {
+    fn the_stylesheet_swaps_the_menus_links_under_the_mark() {
         let css = include_str!("../assets/site.css");
         let rule = format!(
-            ":root[{}] .nav-register {{ display: none; }}",
+            ":root[{}] .if-out {{ display: none; }}",
             super::SIGNED_IN_ATTRIBUTE
         );
         assert!(css.contains(&rule), "{rule}");

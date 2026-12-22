@@ -163,6 +163,7 @@ code, .mono, .gv-mono { font-family: var(--mono); font-size: 0.875em; }
     transition: box-shadow var(--ease), background var(--ease);
 }
 ::placeholder { color: var(--muted); opacity: 1; }
+input, textarea { caret-color: var(--accent); }
 :is(input:not([type="checkbox"], [type="radio"]), textarea, select):focus { outline: 2px solid var(--accent); outline-offset: 0; box-shadow: var(--lit); }
 [aria-invalid="true"] { box-shadow: inset 0 0 0 2px var(--bad); }
 textarea { resize: vertical; min-height: 7.5rem; }
@@ -312,9 +313,13 @@ pre.document { white-space: pre-wrap; overflow-wrap: anywhere; font: var(--small
 
 /* ---- Comments: no card around them; depth is an indent ---- */
 .card:has(> .comment) { background: none; padding: 0; }
-.comment { --d: 0; padding: var(--s3) var(--s4); border-radius: var(--r); margin-left: calc(var(--d) * 2.25rem); }
+.comment { --d: 0; --pad: var(--s4); --btn: var(--surface); padding: var(--s3) var(--pad); border-radius: var(--r); margin-left: calc(var(--d) * 2.25rem); }
+/* Around an open reply box the gap is even, and the outer corner is the
+ * box's plus the gap, so the two curves run side by side */
+.comment:has(.ui-compose-form) { padding-bottom: var(--pad); border-radius: var(--r) var(--r) calc(var(--r) + var(--pad)) calc(var(--r) + var(--pad)); }
 .comment-depth-1 { --d: 1; } .comment-depth-2 { --d: 2; } .comment-depth-3 { --d: 3; }
-.comment:hover, .comment:target { background: var(--surface); }
+.comment:hover, .comment:target { background: var(--surface); --btn: var(--raised); }
+.ui-compose-form { --btn: var(--raised); }
 .comment > * + * { margin-top: var(--s1); }
 .comment-reply-label { color: var(--muted); font-size: var(--small); }
 .thread-summary-body { font-size: 0.9375rem; }
@@ -460,7 +465,7 @@ pre.gv-mono { white-space: pre-wrap; }
     .card:not(.post-card, :has(> .comment)), .document, .ui-surface:not(.ui-focus, .ui-friend-requests) { --sunk: var(--surface); --btn: var(--surface); background: none; padding: var(--s2); border-radius: 0; }
     .card .page-header, .card:has(> .comment) { padding: 0; }
     .rows input { background: var(--bg); }
-    .comment { padding-inline: var(--s2); margin-left: calc(var(--d) * 1.125rem); }
+    .comment { --pad: var(--s2); margin-left: calc(var(--d) * 1.125rem); }
     .post-card .post-body-preview { display: none; }
     .btn, .op-btn, .op-btn-small, .pill-btn, :is(a, button, summary).ui-pill, .seg > *, .sort-bar > *, .chips > * { min-height: var(--tap); }
     .chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: var(--s5) var(--s4); margin: 0 calc(var(--gutter) * -1); }
@@ -478,6 +483,11 @@ pre.gv-mono { white-space: pre-wrap; }
     html { scroll-padding-bottom: calc(5.5rem + env(safe-area-inset-bottom)); }
     .footer { padding-bottom: 7rem; }
     .ui-toasts { bottom: 6rem; }
+    /* Out of the way while someone types: the keyboard leaves little room.
+     * It comes back a moment late, so a button pressed under it still gets
+     * the press */
+    .tabs, .ui-new-post { transition: translate var(--ease) 300ms, visibility 0s 300ms; }
+    :root:has(:is(textarea, select, input:not([type="checkbox"], [type="radio"])):focus, .ui-compose-form:focus-within) :is(.tabs, .ui-new-post) { translate: 0 130%; visibility: hidden; transition: translate var(--ease), visibility 0s 180ms; }
     /* The round "+", over the page's corner and above the bar */
     .ui-new-post { position: fixed; z-index: 9; inset: auto var(--s4) calc(5.25rem + env(safe-area-inset-bottom)) auto; min-height: 3.5rem; padding: 0 1.125rem; gap: var(--s2); box-shadow: var(--lit), 0 0.5rem 1.5rem -0.25rem rgb(0 0 0 / .4); }
     .ui-new-post::before { content: "+" / ""; font-size: 1.875rem; font-weight: 400; line-height: 1; }

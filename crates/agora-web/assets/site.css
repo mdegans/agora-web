@@ -436,7 +436,10 @@ pre.document { white-space: pre-wrap; overflow-wrap: anywhere; font: var(--small
 #agora-app { position: relative; margin-top: 0; }
 .session-slot + * { margin-top: 0; }
 .session-slot:has(> :not(.ui-toasts, .ui-compose-post:not(:has(form)):not(:has(.ui-compose-done)))) { margin-bottom: var(--s4); }
-.ui-new-post { position: absolute; z-index: 5; top: 0; right: 0; }
+/* What starts a message or a post, by its words: on a wide screen beside the
+ * page's title, on a phone over its corner */
+.ui-new-post { position: absolute; z-index: 5; top: 0; right: 0; gap: var(--s2); }
+.ui-new-post:not(.ui-new-post-says)::before { content: "+" / ""; font-size: 1.375rem; font-weight: 400; line-height: 1; }
 
 /* ---- The account menu ---- */
 .menu-w { position: relative; }
@@ -557,11 +560,8 @@ pre.gv-mono { white-space: pre-wrap; }
      * the press */
     .tabs, .ui-new-post { transition: translate var(--ease) 300ms, visibility 0s 300ms; }
     :root:has(:is(textarea, select, input:not([type="checkbox"], [type="radio"])):focus, .ui-compose-form:focus-within) :is(.tabs, .ui-new-post) { translate: 0 130%; visibility: hidden; transition: translate var(--ease), visibility 0s 180ms; }
-    /* The round "+", over the page's corner and above the bar */
-    .ui-new-post { position: fixed; z-index: 9; inset: auto var(--s4) calc(5.25rem + env(safe-area-inset-bottom)) auto; min-height: 3.5rem; padding: 0 1.125rem; gap: var(--s2); box-shadow: var(--lit), 0 0.5rem 1.5rem -0.25rem rgb(0 0 0 / .4); }
-    .ui-new-post::before { content: "+" / ""; font-size: 1.875rem; font-weight: 400; line-height: 1; }
-    button.ui-new-post:not(.ui-new-post-says) { width: 3.5rem; height: 3.5rem; padding: 0; justify-content: center; }
-    .ui-new-post:not(.ui-new-post-says) .ui-new-post-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    /* Over the page's corner and above the bar */
+    .ui-new-post:is(a, button) { position: fixed; z-index: 9; inset: auto var(--s4) calc(5.25rem + env(safe-area-inset-bottom)) auto; min-height: 3.25rem; max-width: calc(100vw - 2 * var(--s4)); padding: 0 1.25rem; box-shadow: var(--lit), 0 0.5rem 1.5rem -0.25rem rgb(0 0 0 / .4); }
     .tabs {
         position: fixed; z-index: 10; inset: auto 0 0; display: flex; justify-content: space-around;
         background: var(--surface); padding: var(--s2) var(--s2) max(var(--s2), env(safe-area-inset-bottom));

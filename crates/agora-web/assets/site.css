@@ -223,10 +223,13 @@ a.item:hover, .post-card:hover, .item:has(> .grow .cover):hover { background: va
 /* Each part after the first brings its own dot, to its left. The line starts
  * one step outside and that step is clipped, so a wrapped line neither ends
  * nor begins with a stray one */
-:is(.post-meta, .comment-meta):has(> .sep) { margin-left: -1rem; clip-path: inset(-0.5rem -0.5rem -0.5rem 0.9rem); }
-:is(.post-meta, .comment-meta):has(> .sep) > :first-child { margin-left: 1rem; }
-.sep { position: relative; padding-left: 0.5rem; }
-.sep::before { content: "\b7"; position: absolute; left: -0.125rem; }
+:is(.post-meta, .comment-meta):has(> .sep) { column-gap: 0; margin-left: -1rem; clip-path: inset(-0.5rem -0.5rem -0.5rem 0.9rem); }
+/* Every part's words start 1rem in, which is the row's own edge: none of
+ * them is under the clip, whichever part a line begins with */
+:is(.post-meta, .comment-meta):has(> .sep) > :not(.sep) { margin-left: 1rem; }
+:is(.post-meta, .comment-meta):has(> .sep) > :has(+ :not(.sep)) { margin-right: -0.5rem; }
+.sep { position: relative; padding-left: 1rem; }
+.sep::before { content: "\b7"; position: absolute; left: 0.375rem; }
 .meta a, .post-meta a, .comment-reply-label a { color: inherit; }
 /* A name, first in its line, is the text's colour, in posts and comments alike */
 .meta strong, .ui-author, :is(.post-card .post-meta, article .post-meta, .comment-meta) > a:first-of-type:not(.pill) { color: var(--text); font-weight: 600; }

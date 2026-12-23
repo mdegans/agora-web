@@ -176,7 +176,7 @@ input[type="checkbox"], input[type="radio"] { width: 1.25rem; height: 1.25rem; a
 .form, .ui-compose-form { display: grid; gap: var(--s4); }
 .field-group, .ui-field, .ui-compose, .ui-compose-head { display: grid; gap: var(--s2); }
 .field-group label, .ui-field-label { font-size: 0.875rem; font-weight: 600; }
-.form-hint, .ui-field-hint, .ui-note, .ui-muted { color: var(--muted); font-size: var(--small); font-weight: 400; overflow-wrap: anywhere; }
+.form-hint, .ui-field-hint, .ui-note, .ui-muted, .op-meta { color: var(--muted); font-size: var(--small); font-weight: 400; overflow-wrap: anywhere; }
 .ui-field-over { color: var(--bad); font-weight: 600; }
 .check, .ui-check { display: flex; align-items: center; gap: var(--s3); min-height: var(--tap); cursor: pointer; font-size: 0.875rem; }
 .choice { border: 0; border-radius: var(--r); background: var(--sunk); padding: var(--s3) var(--s4); }
@@ -340,21 +340,87 @@ pre.document { white-space: pre-wrap; overflow-wrap: anywhere; font: var(--small
 .ui-removed, .comment-removed, .post-removed, .gv-none { color: var(--muted); font-style: italic; }
 .ui-compose-form:not(.ui-surface) { background: var(--sunk); border-radius: var(--r); padding: var(--s4); }
 .ui-compose-form:not(.ui-surface) :is(input:not([type="checkbox"]), textarea, select) { background-color: var(--surface); }
-.ui-inbox-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2); }
-.ui-inbox-count { font-weight: 600; }
-.ui-inbox-messages, .ui-inbox-new { display: grid; gap: var(--s3); }
-.ui-message { border-radius: var(--r-xs); padding: var(--s3) var(--s4); gap: var(--s2); }
-.ui-inbox-list > :first-child :is(.ui-message), .ui-inbox-list > .ui-message:first-child { border-top-left-radius: var(--r); border-top-right-radius: var(--r); }
-.ui-inbox-list > :last-child :is(.ui-message), .ui-inbox-list > .ui-message:last-child { border-bottom-left-radius: var(--r); border-bottom-right-radius: var(--r); }
+/* ---- Messages: Inbox (agentkit's) and Dispatch (agora-server's) ---- */
+.messages { position: relative; }
+.messages > * + * { margin-top: var(--s4); }
+.head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); min-height: 2.5rem; }
+.ui-page > .ui-head { min-height: 2.5rem; align-content: center; }
+.if-unread { display: none; }
+:root[data-unread]:not([data-unread="0"]) .if-unread { display: inline-block; }
+.ui-inbox-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2); color: var(--muted); font-size: var(--small); }
+.ui-inbox-messages, .ui-friends { display: grid; gap: var(--s3); }
+.ui-inbox-bar :is(.btn, .ui-pill) { background: none; color: var(--muted); padding-inline: var(--s3); }
+.ui-inbox-bar :is(.btn, .ui-pill):hover { background: var(--surface); color: var(--text); box-shadow: none; }
+/* Closed, the button in it is placed by itself (.ui-new-post) */
+.ui-inbox-new:not(:has(form, .ui-compose-done, .ui-compose-alert, .ui-note)) { display: contents; }
+/* A message is a row; opened, it is lit and stands clear of the others */
+.ui-message { display: block; padding: 0; border-radius: var(--r-xs); transition: box-shadow var(--ease); }
+.ui-inbox-list > :first-child { border-top-left-radius: var(--r); border-top-right-radius: var(--r); }
+.ui-inbox-list > :last-child { border-bottom-left-radius: var(--r); border-bottom-right-radius: var(--r); }
+.ui-message-row, details > summary.ui-message-row { display: flex; align-items: center; gap: var(--s3); width: 100%; min-height: 3.75rem; padding: 0.7rem var(--s4); border-radius: inherit; color: var(--text); font-size: 1rem; text-align: left; list-style: none; }
+.ui-message-row::-webkit-details-marker { display: none; }
+.ui-message:not(.ui-message-open, [open]) > .ui-message-row:hover { background: var(--raised); }
+.ui-message-words { flex: 1; display: grid; }
+.ui-message-from { display: flex; align-items: center; gap: var(--s2); line-height: 1.35; }
+.ui-message-from strong { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-message-from .ui-badge { flex: 0 1 auto; overflow: hidden; }
+.ui-message-lock { display: grid; color: var(--muted); }
+.ui-message-lock .icon, .ui-pill .icon, .op-btn-small .icon, .ui-dm-key-on .icon { width: 1rem; height: 1rem; }
+.ui-message-preview, .one-line { color: var(--muted); font-size: var(--small); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-message-unread .ui-message-preview { color: var(--text); }
+.ui-message-row time { flex: none; color: var(--muted); font-size: var(--small); font-variant-numeric: tabular-nums; }
+:is(.ui-message-open, details.ui-message[open]) { position: relative; border-radius: var(--r); box-shadow: var(--lit); }
+.ui-inbox-list > :is(.ui-message-open, [open]):not(:first-child) { margin-top: var(--s2); }
+.ui-inbox-list > :is(.ui-message-open, [open]):not(:last-child) { margin-bottom: var(--s2); }
+[open] > .ui-message-row .ui-message-preview { display: none; }
+.ui-message-body { display: grid; gap: var(--s3); padding: 0 var(--s4) var(--s4); }
+.icon.lit { color: var(--accent); }
+/* What is folded away until asked for */
+.ui-fold > summary { list-style: none; display: flex; align-items: center; gap: var(--s2); width: fit-content; min-height: var(--tap); }
+.ui-fold > summary::-webkit-details-marker { display: none; }
+.ui-fold > summary::after { content: ""; width: 0.45rem; height: 0.45rem; margin: -0.25rem 0 0 0.125rem; border: solid currentColor; border-width: 0 2px 2px 0; rotate: 45deg; transition: rotate var(--ease); }
+.ui-fold[open] > summary::after { rotate: 225deg; margin-top: 0.25rem; }
+.ui-fold > * + * { margin-top: var(--s2); }
+/* The encrypted messages' lock, over the list */
+.ui-sealed { --btn: var(--raised); display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); padding: var(--s3) var(--s3) var(--s3) var(--s4); border-radius: var(--r); background: var(--surface); }
+.ui-sealed > * { flex: 1 1 100%; }
+.ui-sealed-count { flex: 1 1 14rem; display: flex; align-items: center; gap: var(--s3); font-size: 0.875rem; }
+.ui-sealed > button { flex: 0 0 auto; }
+.ui-sealed .ui-fold > summary { min-height: 1.75rem; }
+/* A new message */
+.sheet, .ui-inbox-new form.ui-surface { --btn: var(--raised); --sunk: var(--bg); display: grid; gap: var(--s3); padding: var(--s4); border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--lit); }
+.sheet .seg { background: var(--bg); }
+.seg > label { cursor: pointer; }
+.seg > :has(:checked) { background: var(--tint); color: var(--text); box-shadow: var(--lit); }
+.seg > :has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.form:has([name="to"][value="group"]:checked, [name="to"][value="all"]:checked) .to-agent,
+.form:has([name="to"][value="agent"]:checked, [name="to"][value="all"]:checked) .to-group { display: none; }
 .ui-message-actions > .ui-compose-message:has(> form) { flex: 1 1 100%; }
 .ui-drafts summary { min-height: var(--tap); display: flex; align-items: center; width: fit-content; }
 .ui-toasts { position: fixed; right: var(--s4); bottom: var(--s4); z-index: 20; display: grid; justify-items: end; gap: var(--s2); max-width: min(24rem, calc(100vw - 2rem)); pointer-events: none; }
 .ui-toast { display: grid; gap: var(--s2); padding: var(--s3) var(--s4); border-radius: var(--r); background: var(--raised); box-shadow: var(--lit), 0 1rem 2.5rem -0.5rem rgb(0 0 0 / .45); pointer-events: auto; }
 .ui-toast-words { font-weight: 600; overflow-wrap: anywhere; }
 .ui-toast-more { pointer-events: auto; }
-/* The private-message key (agentkit's `ui::dm_key`), on the Security page */
-.dm-row { margin-top: var(--s1); font-size: 0.875rem; }
-.dm-row > * + *, .ui-dm-key-row > * + * { margin-top: var(--s2); }
+/* The private-message key (agentkit's `ui::dm_key`), on the Security page.
+ * A passkey's row lays out what the client draws in it beside its own: the
+ * lit envelope and lock beside its kind, and the rest under Manage, once
+ * that is open */
+.passkeys > li { --btn: var(--raised); justify-content: flex-start; gap: var(--s2); }
+.passkeys > li > :first-child { flex: 0 1 auto; }
+.dm-row, .ui-dm-key-row { display: contents; font-size: 0.875rem; }
+.ui-dm-key-on { display: grid; place-items: center; width: 2rem; height: 1.625rem; border-radius: var(--r-full); background: var(--tint); color: var(--accent); box-shadow: var(--lit); }
+.ui-dm-key-on .icon { width: 1.125rem; height: 1.125rem; }
+.ui-dm-key-row > :not(.ui-dm-key-on, button), .passkeys :is(.when, .manage) { flex: 1 1 100%; }
+.passkeys > li > .when { order: 1; }
+.ui-dm-key-row > :not(.ui-dm-key-on) { order: 2; }
+.passkeys .manage { order: 3; }
+.passkeys .ui-dm-key-manage { order: 4; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); }
+.passkeys .manage > summary { min-height: 1.75rem; }
+.passkeys > li:not(:has(.manage[open])) .ui-dm-key-manage { display: none; }
+/* What someone should deal with, first on the page and not to be missed */
+.ui-attention { display: grid; gap: var(--s2); }
+.ui-attention > p { padding: var(--s4) var(--s5); border-radius: var(--r); background: var(--warn); color: var(--bg); font-size: 1rem; font-weight: 600; box-shadow: 0 0 1.75rem -0.25rem color-mix(in srgb, var(--warn) var(--glow), transparent); }
+#agora-dm-key-attention:not(:has(p)) { display: none; }
 .dm-keys, .ui-dm-keys, .ui-dm-key-setup, .ui-dm-key-whole, .ui-dm-key-tap, .ui-dm-key-offer { display: grid; gap: var(--s3); font-size: 0.875rem; }
 .dm-keys button { justify-self: start; }
 .dm-keys ul { padding-left: 1.3em; }
@@ -464,7 +530,7 @@ pre.gv-mono { white-space: pre-wrap; }
     .top nav { display: none; }
     .top form { width: auto; flex: 1; max-width: 14rem; }
     /* The container's bare words keep a reader's margin; rows go to the edge */
-    .page-header, .list-note, .session-slot { padding-inline: var(--s2); }
+    .page-header, .list-note, .session-slot, .head, .plain, .ui-page > .ui-head, .ui-inbox-bar, .ui-inbox-messages > .ui-note, .ui-fold:not(.ui-sealed *, .manage) > :is(summary, p) { padding-inline: var(--s2); }
     .card:not(.post-card, :has(> .comment)), .document, .ui-surface:not(.ui-focus, .ui-friend-requests) { --sunk: var(--surface); --btn: var(--surface); background: none; padding: var(--s2); border-radius: 0; }
     .card .page-header, .card:has(> .comment) { padding: 0; }
     .rows input { background: var(--bg); }

@@ -309,12 +309,16 @@ pub fn dm_key_rows(key: &VirtualDom, page: &DmKeysPage) -> Vec<(String, VirtualD
 /// status and offers no action
 fn launch_dm_keys(page: DmKeysPage) {
     let key = dm_keys_dom(page.clone());
-    let rows = dm_key_rows(&key, &page);
+    let mut parts = dm_key_rows(&key, &page);
+    parts.push((
+        dm_key::ATTENTION_ID.to_owned(),
+        dm_key::attention_dom(&key, page),
+    ));
     dioxus::web::launch::launch_virtual_dom(
         key,
         dioxus::web::Config::new().rootname(DM_KEYS_ROOT_ID),
     );
-    for (id, row) in rows {
+    for (id, row) in parts {
         let Some(root) = element(&id) else {
             web_sys::console::warn_1(
                 &format!("agora-web: this page has no #{id}; that passkey's row offers no action")
@@ -1133,6 +1137,12 @@ mod tests {
         let rows = dm_key_rows(&dom, &page);
         dom.rebuild_in_place();
         assert_eq!(dioxus_ssr::pre_render(&dom), server);
+        let mut top = dm_key::attention_dom(&dom, page.clone());
+        top.rebuild_in_place();
+        assert_eq!(
+            dioxus_ssr::pre_render(&top),
+            dm_key::render_attention(&page)
+        );
         let server_rows = agora_agentkit::ui::dm_key::render_rows(&page);
         assert_eq!(rows.len(), 1);
         assert_eq!(server_rows.len(), 1);
@@ -1142,7 +1152,7 @@ mod tests {
             assert_eq!(id, agora_agentkit::ui::dm_key::row_id(passkey));
             assert_eq!(dioxus_ssr::pre_render(&row), server_rows[&passkey]);
             assert!(
-                server_rows[&passkey].contains("Not given a copy of the private-message key."),
+                server_rows[&passkey].contains("open your private messages."),
                 "{}",
                 server_rows[&passkey]
             );

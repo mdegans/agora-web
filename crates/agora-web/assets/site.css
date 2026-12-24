@@ -265,7 +265,8 @@ a.item:hover, .post-card:hover, .item:has(> .grow .cover):hover { background: va
     padding: var(--s3) var(--s4); border-radius: var(--r); background: var(--sunk); color: var(--text); font-size: 0.875rem; overflow-wrap: anywhere;
 }
 .notice > * + * { margin-top: var(--s2); }
-.notice ul { padding-left: 1.3em; }
+:is(.notice, .solo) ul:not(.rows, .list) { padding-left: 1.3em; }
+.solo ul:not(.rows, .list) li + li { margin-top: 0.35em; }
 .notice.ok, .op-notice { background: color-mix(in srgb, var(--surface), var(--ok) 14%); }
 .notice.warn, .op-warning, .ui-notice-warning { background: color-mix(in srgb, var(--surface), var(--warn) 16%); }
 .notice.bad, .op-error, .ui-notice-error, .ui-compose-alert { background: color-mix(in srgb, var(--surface), var(--bad) 16%); }

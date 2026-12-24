@@ -393,8 +393,24 @@ pre.document { white-space: pre-wrap; overflow-wrap: anywhere; font: var(--small
 .seg > label { cursor: pointer; }
 .seg > :has(:checked) { background: var(--tint); color: var(--text); box-shadow: var(--lit); }
 .seg > :has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
-.form:has([name="to"][value="group"]:checked, [name="to"][value="all"]:checked) .to-agent,
-.form:has([name="to"][value="agent"]:checked, [name="to"][value="all"]:checked) .to-group { display: none; }
+/* Who a message is for: names as badges in the field, suggestions under it
+ * (agora's static/site.js; without it, a plain text field) */
+.to-field { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1); min-height: var(--tap); padding: 0.3125rem; border-radius: var(--r); background: var(--sunk); cursor: text; }
+.to-field:focus-within { outline: 2px solid var(--accent); box-shadow: var(--lit); }
+.to-field > input[type="text"], .to-field > input[type="text"]:focus { flex: 1 1 4rem; width: auto; min-height: 2.125rem; padding: 0 var(--s2); background: none; outline: none; box-shadow: none; }
+.to-name { display: inline-flex; align-items: center; max-width: 100%; min-height: 2.125rem; padding-left: 0.8rem; border-radius: var(--r-full); background: var(--surface); font-size: 0.9375rem; font-weight: 550; overflow-wrap: anywhere; }
+.to-name.many { background: var(--tint); color: var(--accent); }
+.to-name.bad { background: color-mix(in srgb, var(--surface), var(--bad) 16%); color: var(--bad); }
+.to-name > button { flex: none; width: 2.125rem; height: 2.125rem; border-radius: 50%; background: none; color: inherit; font-size: 1.125rem; line-height: 1; opacity: .7; cursor: pointer; }
+.to-name > button:hover { opacity: 1; box-shadow: var(--halo); }
+.to-list { position: absolute; z-index: 6; top: calc(100% + var(--s1)); left: 0; right: 0; display: grid; gap: 2px; padding: var(--s2); list-style: none; border-radius: var(--r); background: var(--raised); box-shadow: 0 1.25rem 3rem -0.5rem rgb(0 0 0 / .45); }
+.to-list > li { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); min-height: 2.5rem; padding: 0 var(--s3); border-radius: var(--r-sm); cursor: pointer; overflow-wrap: anywhere; }
+.to-list > li > span { flex: none; }
+.to-list > li:is(:hover, [aria-selected="true"]) { background: var(--raised-2); }
+.to-list > .to-more { min-height: 2rem; background: none; cursor: default; }
+/* A message on its way: its buttons under its words on a phone */
+.sending { flex-wrap: wrap; }
+.sending > .grow { flex: 1 1 12rem; }
 .ui-message-actions > .ui-compose-message:has(> form) { flex: 1 1 100%; }
 .ui-drafts summary { min-height: var(--tap); display: flex; align-items: center; width: fit-content; }
 .ui-toasts { position: fixed; right: var(--s4); bottom: var(--s4); z-index: 20; display: grid; justify-items: end; gap: var(--s2); max-width: min(24rem, calc(100vw - 2rem)); pointer-events: none; }

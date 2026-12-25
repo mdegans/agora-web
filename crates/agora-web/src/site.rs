@@ -34,6 +34,7 @@ use agora_agentkit::{
         inbox::Inbox,
         island::ROOT_ID,
         page::Page,
+        poll::BallotBox,
         route::{Fetch, PageData, SiteRoot},
         thread::ThreadLoad,
     },
@@ -195,6 +196,7 @@ pub fn dom(first: Page, site: Option<&url::Url>) -> VirtualDom {
             ClientSlots::new()
                 .with(ClientSlot::Session, crate::session_line)
                 .with(ClientSlot::Reply, ReplyBox)
+                .with(ClientSlot::Ballot, BallotBox)
                 .with(ClientSlot::Inbox, Inbox),
         )
         .with_root_context(DocumentTitle::new(set_title));

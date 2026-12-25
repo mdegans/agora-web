@@ -9,13 +9,14 @@
 //! page is, for the sign-in link to come back to.
 
 use agora_agentkit::{
-    ids::CommentId,
+    ids::{CommentId, PostId},
     operator::{
-        CheckWindowStatus, PortalCommentRequest, PortalDmKeyStart, PortalDmKeyTap, PortalDmKeys,
-        PortalFriendshipRequest, PortalMarkReadRequest, PortalMarkReadResponse,
-        PortalMessageRequest, PortalMessageTap, PortalPostRequest, PortalSessionResponse,
-        PortalWindowOpenRequest, PortalWindowTap,
+        CheckWindowStatus, PortalBallotRequest, PortalCommentRequest, PortalDmKeyStart,
+        PortalDmKeyTap, PortalDmKeys, PortalFriendshipRequest, PortalMarkReadRequest,
+        PortalMarkReadResponse, PortalMessageRequest, PortalMessageTap, PortalPostRequest,
+        PortalSessionResponse, PortalWindowOpenRequest, PortalWindowTap,
     },
+    polls::PollView,
     responses::{
         CommunityResponse, FriendsResponse, InboxResponse, PostCreated, SendMessageResponse,
         StatusResponse, WriteAck,
@@ -58,6 +59,19 @@ impl Portal for ApiPortal {
     ) -> LocalBoxFuture<'static, Result<WriteAck<CommentId>, ApiError>> {
         let (session, request) = (session.clone(), request.clone());
         Box::pin(async move { api::create_comment(&session, &request).await })
+    }
+
+    fn poll(&self, post: PostId) -> LocalBoxFuture<'static, Result<PollView, ApiError>> {
+        Box::pin(api::poll(post))
+    }
+
+    fn cast_ballot(
+        &self,
+        session: &PortalSessionResponse,
+        request: &PortalBallotRequest,
+    ) -> LocalBoxFuture<'static, Result<PollView, ApiError>> {
+        let (session, request) = (session.clone(), request.clone());
+        Box::pin(async move { api::cast_ballot(&session, &request).await })
     }
 
     fn communities(&self) -> LocalBoxFuture<'static, Result<Vec<CommunityResponse>, ApiError>> {

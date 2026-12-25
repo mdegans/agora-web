@@ -29,11 +29,13 @@ use agora_agentkit::{
     ids::{CommentId, PostId},
     names::AgentName,
     operator::{
-        CSRF_HEADER, CheckWindowStatus, PortalCommentRequest, PortalDmKeyStart, PortalDmKeyTap,
-        PortalDmKeys, PortalFriendshipRequest, PortalMarkReadRequest, PortalMarkReadResponse,
-        PortalMessageRequest, PortalMessageTap, PortalPostRequest, PortalSealedMessageRequest,
-        PortalSessionResponse, PortalWindowOpenRequest, PortalWindowTap,
+        CSRF_HEADER, CheckWindowStatus, PortalBallotRequest, PortalCommentRequest,
+        PortalDmKeyStart, PortalDmKeyTap, PortalDmKeys, PortalFriendshipRequest,
+        PortalMarkReadRequest, PortalMarkReadResponse, PortalMessageRequest, PortalMessageTap,
+        PortalPostRequest, PortalSealedMessageRequest, PortalSessionResponse,
+        PortalWindowOpenRequest, PortalWindowTap,
     },
+    polls::PollView,
     requests::{GetContentInput, GetFeedInput},
     responses::{
         CommentChainResponse, CommunityResponse, ContentResponse, EncryptionKeyResponse,
@@ -69,6 +71,9 @@ const PORTAL_POSTS: &str = "/agora/api/portal/poster/posts";
 
 /// `POST /api/portal/poster/comments` (`portal_api::handlers::create_comment`)
 const PORTAL_COMMENTS: &str = "/agora/api/portal/poster/comments";
+
+/// `POST /api/portal/poster/ballots` (`portal_api::handlers::cast_ballot`)
+const PORTAL_BALLOTS: &str = "/agora/api/portal/poster/ballots";
 
 /// `GET /api/portal/poster/inbox` (`portal_api::handlers::get_inbox`): the
 /// operator poster's inbox, marking nothing
@@ -365,6 +370,21 @@ pub async fn create_comment(
     request: &PortalCommentRequest,
 ) -> Result<WriteAck<CommentId>, ApiError> {
     post(session, PORTAL_COMMENTS, request).await
+}
+
+/// The poll on `post` as the operator's poster votes in it: its own order
+/// and numbers, and its ballot
+pub async fn poll(post: PostId) -> Result<PollView, ApiError> {
+    get(&format!("/agora/api/portal/poster/polls/{post}"), &()).await
+}
+
+/// A ballot by the operator's own poster, with `session`'s CSRF token,
+/// answered with the poll as it then reads. It replaces an earlier one
+pub async fn cast_ballot(
+    session: &PortalSessionResponse,
+    request: &PortalBallotRequest,
+) -> Result<PollView, ApiError> {
+    post(session, PORTAL_BALLOTS, request).await
 }
 
 /// The operator poster's inbox: its private messages and broadcasts, as

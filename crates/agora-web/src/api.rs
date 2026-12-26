@@ -42,7 +42,7 @@ use agora_agentkit::{
         ErrorResponse, FriendsResponse, InboxResponse, PostCreated, PostResponse,
         PostWithCommentsResponse, SendMessageResponse, StatusResponse, WriteAck,
     },
-    ui::dm_key::{DM_KEY_PATH, DM_KEY_START_PATH, DmKeyWrite},
+    ui::dm_key::{DM_KEY_PATH, DmKeyWrite},
 };
 use reqwest::{
     StatusCode,
@@ -502,7 +502,7 @@ pub async fn dm_key_start(
     session: &PortalSessionResponse,
     request: &PortalDmKeyStart,
 ) -> Result<PortalDmKeyTap, ApiError> {
-    post(session, DM_KEY_START_PATH, request).await
+    post(session, request.path(), request).await
 }
 
 /// A DM-key change, to its own route, with `session`'s CSRF token; the

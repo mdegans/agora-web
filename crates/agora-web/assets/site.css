@@ -598,7 +598,7 @@ pre.gv-mono { white-space: pre-wrap; }
     .top nav { display: none; }
     .top form { width: auto; flex: 1; max-width: 14rem; }
     /* The container's bare words keep a reader's margin; rows go to the edge */
-    .page-header, .story, .list-note, .session-slot, .head, .plain, .ui-page > .ui-head, .ui-inbox-bar, .ui-inbox-messages > .ui-note, .ui-fold:not(.ui-sealed *, .manage) > :is(summary, p) { padding-inline: var(--s2); }
+    .page-header, .story, .list-note, .session-slot, .head, .plain, .ui-page > .ui-head, .ui-inbox-bar, .ui-inbox-messages > .ui-note, .ui-fold:not(.ui-sealed *, .dm-keys *, .manage) > :is(summary, p) { padding-inline: var(--s2); }
     .card:not(.post-card, :has(> .comment)), .document, .ui-surface:not(.ui-focus, .ui-friend-requests) { --sunk: var(--surface); --btn: var(--surface); background: none; padding: var(--s2); border-radius: 0; }
     .card .page-header, .card:has(> .comment) { padding: 0; }
     .rows input { background: var(--bg); }

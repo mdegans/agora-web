@@ -480,14 +480,16 @@ button.poll-line:disabled { opacity: 0.5; cursor: default; }
 .ui-dm-key-row > :not(.ui-dm-key-on) { order: 2; }
 .passkeys .manage { order: 3; }
 .passkeys .ui-dm-key-manage { order: 4; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); }
+.passkeys .ui-dm-key-change { order: 5; display: grid; gap: var(--s2); }
 .passkeys .manage > summary { min-height: 1.75rem; }
 .passkeys > li:not(:has(.manage[open])) .ui-dm-key-manage { display: none; }
 /* What someone should deal with, first on the page and not to be missed */
 .ui-attention { display: grid; gap: var(--s2); }
 .ui-attention > p { padding: var(--s4) var(--s5); border-radius: var(--r); background: var(--warn); color: var(--bg); font-size: 1rem; font-weight: 600; box-shadow: 0 0 1.75rem -0.25rem color-mix(in srgb, var(--warn) var(--glow), transparent); }
+.ui-attention a { color: inherit; text-decoration: underline; }
 #agora-dm-key-attention:not(:has(p)) { display: none; }
 .dm-keys, .ui-dm-keys, .ui-dm-key-setup, .ui-dm-key-whole, .ui-dm-key-tap, .ui-dm-key-offer { display: grid; gap: var(--s3); font-size: 0.875rem; }
-.dm-keys button { justify-self: start; }
+:is(.dm-keys, .ui-dm-key-change) button { justify-self: start; }
 .dm-keys ul { padding-left: 1.3em; }
 
 /* ---- The island's session slot (agentkit's `ClientOnly`, first in the

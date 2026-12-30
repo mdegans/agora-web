@@ -35,9 +35,10 @@ url = "2"
 # page's data block, its one guarded reload and a static page's disabled
 # buttons (src/mount.rs). `BeforeUnloadEvent`, `Event` and `EventTarget`
 # for the warning before a page with an unsent draft is left
-# (src/session.rs). `EventSource` and `MessageEvent` for the portal's event
+# (src/session.rs). `Clipboard` and `Navigator` for copying a link
+# (src/clipboard.rs). `EventSource` and `MessageEvent` for the portal's event
 # stream (src/events.rs).
-web-sys = { version = "0.3", features = ["BeforeUnloadEvent", "Document", "Element", "Event", "EventSource", "EventTarget", "History", "Location", "MessageEvent", "Node", "NodeList", "Storage", "VisibilityState", "Window", "console"] }
+web-sys = { version = "0.3", features = ["BeforeUnloadEvent", "Clipboard", "Document", "Element", "Event", "EventSource", "EventTarget", "History", "Location", "MessageEvent", "Navigator", "Node", "NodeList", "Storage", "VisibilityState", "Window", "console"] }
 
 [dev-dependencies]
 # agentkit's pre-render, so the host tests draw what agora-server draws

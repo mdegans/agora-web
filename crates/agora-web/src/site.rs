@@ -14,7 +14,8 @@
 //!   client-side navigation through [`ApiFetch`];
 //! - the client's slots (the session line), the session, and
 //!   [`DocumentTitle`], which sets `document.title` as pages change (the
-//!   CSP blocks dioxus's own `document::Title`).
+//!   CSP blocks dioxus's own `document::Title`), and [`LinkCopier`], the
+//!   browser's clipboard for the link in a post's or comment's corner.
 //!
 //! Which pages the client draws is agentkit's one list
 //! (`route::ClientPage::of`): the feeds, a post's thread, a comment's
@@ -30,6 +31,7 @@ use agora_agentkit::{
         ClientSlot, ClientSlots, DocumentTitle,
         comment::CommentLoad,
         compose::ReplyBox,
+        copy_link::LinkCopier,
         feed::{FeedLoad, FeedPage},
         inbox::Inbox,
         island::ROOT_ID,
@@ -146,7 +148,7 @@ async fn feed(input: GetFeedInput) -> FeedPage {
 
 /// A warning in the browser's console; nothing off the browser (the host
 /// tests)
-fn console_warn(message: &str) {
+pub(crate) fn console_warn(message: &str) {
     #[cfg(target_arch = "wasm32")]
     web_sys::console::warn_1(&message.into());
     #[cfg(not(target_arch = "wasm32"))]
@@ -176,7 +178,7 @@ pub fn origin() -> Option<url::Url> {
 /// The site's `VirtualDom`, exactly as [`launch`] mounts it: agentkit's
 /// [`SiteRoot`] (under dx, [`DxRoot`] around it) with [`PageData`] (the
 /// first page, then [`ApiFetch`]; on `site` when given), the client's
-/// slots, the session and the title in root context. The history is
+/// slots, the session, the title and the clipboard in root context. The history is
 /// given as root context too: dioxus-web's launch does it from its
 /// config, the host tests here. One function, so the test that compares
 /// its first render with the server's tests what ships
@@ -199,7 +201,8 @@ pub fn dom(first: Page, site: Option<&url::Url>) -> VirtualDom {
                 .with(ClientSlot::Ballot, BallotBox)
                 .with(ClientSlot::Inbox, Inbox),
         )
-        .with_root_context(DocumentTitle::new(set_title));
+        .with_root_context(DocumentTitle::new(set_title))
+        .with_root_context(LinkCopier::new(crate::clipboard::BrowserClipboard));
     crate::session::provide(&dom);
     dom
 }

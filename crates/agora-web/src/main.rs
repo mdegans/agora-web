@@ -42,6 +42,7 @@ use agora_agentkit::{
 use dioxus::prelude::*;
 
 mod api;
+mod clipboard;
 mod events;
 mod mount;
 mod passkey;
